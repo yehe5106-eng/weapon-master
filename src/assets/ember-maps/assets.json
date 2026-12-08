@@ -1,0 +1,70 @@
+{
+  "maps": {
+    "forge": {
+      "label": "山间铁铺外场",
+      "map": "maps/forge.png",
+      "card": "cards/forge.webp",
+      "swallow": {
+        "light": {
+          "file": "audio/forge-light.wav",
+          "contactMs": 83,
+          "durationMs": 205
+        },
+        "medium": {
+          "file": "audio/forge-medium.wav",
+          "contactMs": 158,
+          "durationMs": 352
+        },
+        "heavy": {
+          "file": "audio/forge-heavy.wav",
+          "contactMs": 259,
+          "durationMs": 573
+        }
+      }
+    },
+    "ruins": {
+      "label": "古战场遗迹",
+      "map": "maps/ruins.png",
+      "card": "cards/ruins.webp",
+      "swallow": {
+        "light": {
+          "file": "audio/ruins-light.wav",
+          "contactMs": 90,
+          "durationMs": 222
+        },
+        "medium": {
+          "file": "audio/ruins-medium.wav",
+          "contactMs": 167,
+          "durationMs": 380
+        },
+        "heavy": {
+          "file": "audio/ruins-heavy.wav",
+          "contactMs": 292,
+          "durationMs": 616
+        }
+      }
+    },
+    "wharf": {
+      "label": "江畔码头",
+      "map": "maps/wharf.png",
+      "card": "cards/wharf.webp",
+      "swallow": {
+        "light": {
+          "file": "audio/wharf-light.wav",
+          "contactMs": 90,
+          "durationMs": 210
+        },
+        "medium": {
+          "file": "audio/wharf-medium.wav",
+          "contactMs": 163,
+          "durationMs": 368
+        },
+        "heavy": {
+          "file": "audio/wharf-heavy.wav",
+          "contactMs": 272,
+          "durationMs": 598
+        }
+      }
+    }
+  }
+}

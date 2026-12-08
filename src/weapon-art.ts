@@ -1,21 +1,8 @@
-import { weapons, type WeaponForm, type WeaponId } from './catalog'
-import { chapter2Art, chapter2Points, sunBlade, eclipseBlade } from './art-chapter2'
-import { chapter3Art, chapter3Points, wingBlade, echoBlade } from './art-chapter3'
-import { chapter4Art, chapter4Points, wuzi, yingheBlade, drawFireflies } from './art-chapter4'
-import { paintWeaponSprite, type BladePart } from './awakened-art'
-import type { Ctx } from './sprite'
+import { chapters, weapons, type WeaponForm, type WeaponId } from './catalog'
 import type { AnvilSource } from './anvil-placement'
-
-const painters = { ...chapter2Art, ...chapter3Art, ...chapter4Art }
-const points = { ...chapter2Points, ...chapter3Points, ...chapter4Points }
-type PaintedId = keyof typeof painters
-function isPainted(id: WeaponId): id is PaintedId {
-  return Object.hasOwn(painters, id)
-}
 
 const images = new Map<string, HTMLImageElement>()
 export function originalImage(id: WeaponId, form: WeaponForm) {
-  if (isPainted(id)) return
   const url = weapons[id].art[form].url
   let image = images.get(url)
   if (!image) {
@@ -26,93 +13,103 @@ export function originalImage(id: WeaponId, form: WeaponForm) {
   return image
 }
 
-const originalContact = [45, 0] as const
-const kindProfiles: Record<string, string> = {
-  '阔剑':'zhenyue', '重剑':'wumen', '弧刃':'xianyue', '软刃':'xianyue', '双剑':'yangui',
-  '晶刃':'bingya', '短刃':'short', '短剑':'short', '刺剑':'needle',
+const recentChapters = new Set(chapters.slice(2).flatMap(chapter => chapter.ids))
+const profiles: Partial<Record<WeaponId, string>> = {
+  chenzhong: 'wumen', hejing: 'xianyue', rishi: 'yangui', hupo: 'bingya', yueya: 'short',
+  duanbei: 'zhenyue', fengzhen: 'needle', huichao: 'xianyue', biyi: 'yangui', zileng: 'bingya',
+  hongchou: 'xianyue', cuoying: 'yangui', fushan: 'zhenyue', cangye: 'short', shuangshenglian: 'yangui',
 }
-const animationKeys: Partial<Record<PaintedId, (sway: number,time: number,motion: number)=>number>> = {
-  wuzi: (_s,_t,m)=>m,
-  yinghe: (_s,t)=>Math.floor(t*18),
-  hongchou: (_s,t)=>Math.round(Math.sin(t*2)*2),
-  zhulong: (_s,t,m)=>Number(m>0 && Math.cos(t*2)>.55),
-  yudeng: (s,t,m)=>s*2+Number(m>0 && Math.sin(t*3)>.3),
-}
-// The two painted objects can overlap in a front view. Rasterise each painter
-// separately on the anvil so the second hilt and its native length survive.
-const pairedPainters: Partial<Record<PaintedId, [(c: Ctx)=>void, (c: Ctx)=>void]>> = {
-  rishi: [sunBlade,eclipseBlade],
-  biyi: [c=>wingBlade(c,true),c=>{ c.scale(1,-1); wingBlade(c,false) }],
-  cuoying: [c=>echoBlade(c,false),c=>echoBlade(c,true)],
-}
-type Painter = (c: Ctx, sway: number, time: number, motion: number) => void
-const paintedSources = new Map<string, AnvilSource>()
+const frames = new Map<string, {key: number; canvas: HTMLCanvasElement}>()
+const anvilSources = new Map<string, AnvilSource>()
+// Visible width of 无字 at rest: its guard, its first blade bud, then the full blade.
+const restingLightBlade: Record<WeaponForm, number> = { base: .287, mingqi: .37, tianzhu: 1 }
 
-function drawPainted(c: Ctx, id: PaintedId, form: WeaponForm, sway: number, time: number, motion: number,
-  part: BladePart = 'both', painter: Painter = painters[id], starTime = time) {
-  if (id === 'wuzi' && form === 'base') { painter(c,sway,time,motion); return }
-  // Only a handful of bodies change their silhouette. Fireflies and twinkling
-  // stars are composited separately without rereading or re-engraving metal.
-  let frame = animationKeys[id]?.(sway,time,motion) ?? 0
-  if (id === 'yinghe') frame=0
-  if (id === 'wuzi') frame=Number(motion>0)
-  paintWeaponSprite(c,id,form,part,frame,points[id],starTime,ctx => {
-    if (id==='wuzi') wuzi(ctx,sway,time,motion,form)
-    else if (id==='yinghe') yingheBlade(ctx)
-    else painter(ctx,sway,time,motion)
-  })
-  if (id==='yinghe') drawFireflies(c,time)
+function animationFrame(id: WeaponId, time: number, motion: number) {
+  if (id === 'wuzi') return Math.round(Math.min(1, Math.max(0, motion)) * 24)
+  if (id === 'hongchou' || id === 'yinghe') return Math.floor(time * 18)
+}
+
+export function weaponFrame(id: WeaponId, form: WeaponForm, time: number, motion: number) {
+  const image = originalImage(id, form)
+  const key = animationFrame(id, time, motion)
+  if (key === undefined || !image.naturalWidth) return image
+  let frame = frames.get(image.src)
+  if (!frame) {
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth
+    canvas.height = image.naturalHeight
+    frame = {key: -1, canvas}
+    frames.set(image.src, frame)
+  }
+  if (frame.key === key) return frame.canvas
+  frame.key = key
+  const {width, height} = frame.canvas
+  const c = frame.canvas.getContext('2d')!
+  c.clearRect(0, 0, width, height)
+  c.save()
+  if (id === 'hongchou') {
+    // Keep the grip and the hammer's contact still while a ripple travels through the silk.
+    const fixed = Math.round(width * .57)
+    c.drawImage(image, 0, 0, fixed, height, 0, 0, fixed, height)
+    const step = Math.ceil(width / 70)
+    for (let x = fixed; x < width; x += step) {
+      const t = (x - fixed) / (width - fixed)
+      const slice = Math.min(step, width - x)
+      const dy = Math.round(Math.sin(t * 5 - key / 7) * t * Math.min(5, width * .012))
+      c.drawImage(image, x, 0, slice, height, x, dy, slice, height)
+    }
+  } else {
+    c.drawImage(image, 0, 0)
+    if (id === 'yinghe') {
+      const [cx, cy] = weapons.yinghe.art[form].contact
+      for (let i = 0; i < 8; i++) {
+        const phase = key / 20 + i * 2.4
+        const x = width * (.34 + .078 * i + .014 * Math.sin(phase))
+        const y = height * cy - (x - width * cx) * .158 - width * (.014 + .015 * Math.cos(phase * .72))
+        const radius = width * (.006 + .002 * Math.cos(phase))
+        const glow = c.createRadialGradient(x, y, 0, x, y, radius)
+        glow.addColorStop(0, '#fbffbc')
+        glow.addColorStop(.25, '#ceffa7')
+        glow.addColorStop(1, '#75e6ab00')
+        c.fillStyle = glow
+        c.fillRect(x - radius, y - radius, radius * 2, radius * 2)
+      }
+    } else {
+      const swing = key / 24
+      const idleLength = restingLightBlade[form]
+      const extent = width * (idleLength + (1 - idleLength) * swing)
+      if (extent < width) {
+        const mask = c.createLinearGradient(extent - width * .009, 0, extent + width * .006, 0)
+        mask.addColorStop(0, '#fff')
+        mask.addColorStop(1, 'transparent')
+        c.globalCompositeOperation = 'destination-in'
+        c.fillStyle = mask
+        c.fillRect(0, 0, width, height)
+      }
+      if (form === 'tianzhu' && swing > 0) {
+        c.globalCompositeOperation = 'source-atop'
+        c.fillStyle = 'rgba(255, 230, 165, ' + .36 * swing + ')'
+        c.fillRect(.315 * width, 0, width, height)
+      }
+    }
+  }
+  c.restore()
+  return frame.canvas
 }
 
 export function anvilSource(id: WeaponId, form: WeaponForm): AnvilSource {
-  if (!isPainted(id)) return {image: originalImage(id, form)!, profile: id}
-  const key = `${id}:${form}`
-  const cached = paintedSources.get(key)
+  const image = originalImage(id, form)
+  const cached = anvilSources.get(image.src)
   if (cached) return cached
-  // Draw the actual chapter painter in its own coordinates, including anything that
-  // hangs below the grip. The fully revealed frame fixes the geometry of light blades.
-  const scale=4, left=72, top=60
-  function raster(part: BladePart, painter: Painter) {
-    const surface=document.createElement('canvas')
-    surface.width=220*scale; surface.height=120*scale
-    const ctx=surface.getContext('2d',{willReadFrequently:true})!
-    ctx.setTransform(scale,0,0,scale,left*scale,top*scale)
-    return (sway: number,time: number,motion: number) => {
-      ctx.clearRect(-left,-top,220,120)
-      ctx.save(); drawPainted(ctx,id as PaintedId,form,sway,time,motion,part,painter,0); ctx.restore()
-      return surface
-    }
+  const source: AnvilSource = {image, profile: profiles[id] ?? id}
+  if (recentChapters.has(id)) {
+    source.contact = weapons[id].art[form].contact
+    source.nativePair = source.profile === 'yangui'
   }
-  const pair=pairedPainters[id]
-  const paint=raster(pair ? 'main' : 'both', pair?.[0] ?? painters[id])
-  const [x,y]=points[id]
-  const source: AnvilSource={
-    image:paint(0,0,1), companion:pair && raster('companion',pair[1])(0,0,1),
-    profile:pair ? 'yangui' : kindProfiles[weapons[id].kind] ?? 'straight',
-    guardX:left*scale,
-    contact:pair ? undefined : {x:(left+x)*scale,y:(top+y)*scale},
-    animate:animationKeys[id] ? paint : undefined,
-    frameKey:id==='wuzi' && form!=='base' ? (_s,_t,m)=>Number(m>0) : animationKeys[id],
+  if (animationFrame(id, 0, 0) !== undefined) {
+    source.animate = (_sway, time, motion) => weaponFrame(id, form, time, motion)
+    source.frameKey = (_sway, time, motion) => animationFrame(id, time, motion)!
   }
-  if (paintedSources.size >= 12) paintedSources.delete(paintedSources.keys().next().value!)
-  paintedSources.set(key,source)
+  anvilSources.set(image.src, source)
   return source
-}
-
-export function drawWeapon(c: Ctx, id: WeaponId, form: WeaponForm = 'base', sway = 0, time = 0, motion = 0) {
-  if (isPainted(id)) {
-    drawPainted(c,id,form,sway,time,motion)
-    return
-  }
-  const image = originalImage(id, form)!
-  if (!image.complete || !image.naturalWidth) return
-  const { forgeWidth, contact, rotation } = weapons[id].art[form]
-  const height = forgeWidth * image.naturalHeight / image.naturalWidth
-  c.save()
-  c.translate(...originalContact)
-  c.rotate(rotation)
-  c.imageSmoothingEnabled = true
-  c.imageSmoothingQuality = 'high'
-  c.drawImage(image, -forgeWidth * contact[0], -height * contact[1], forgeWidth, height)
-  c.restore()
 }

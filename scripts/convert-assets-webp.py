@@ -1,8 +1,6 @@
 """Convert the workshop's PNG artwork in place. Requires Pillow with WebP support."""
 
-from io import BytesIO
 from pathlib import Path
-from struct import pack, unpack_from
 from tempfile import TemporaryDirectory
 
 from PIL import Image
@@ -11,44 +9,8 @@ from PIL import Image
 ASSETS = Path(__file__).resolve().parents[1] / "src" / "assets"
 # Match the large 2× folio preview while keeping room for both reveal films.
 WEAPON_PREVIEW_WIDTH = 960
-# Repack the alpha plane where it saves the most space in the release bundle.
-REPACK_ALPHA = {
-    "02-bailu-tianzhu", "05-queling", "06-xianyue-tianzhu",
-    "07-yangui", "07-yangui-tianzhu", "09-bingya-mingqi",
-}
-
-
-def repack_alpha(path):
-    data = path.read_bytes()
-    # Pillow writes VP8X, ALPH and VP8 in this order for a transparent lossy WebP.
-    offset = 12 + 8 + 10
-    if data[12:16] != b"VP8X" or data[offset:offset + 4] != b"ALPH":
-        return
-    size = unpack_from("<I", data, offset + 4)[0]
-    flags = data[offset + 8]
-    if flags & 0x0f != 1:  # This pass handles compressed alpha without a predictive filter.
-        return
-    with Image.open(path) as original:
-        pixels = original.convert("RGBA")
-    zero = Image.new("L", pixels.size)
-    green = Image.merge("RGB", (zero, pixels.getchannel("A"), zero))
-    encoded = BytesIO()
-    green.save(encoded, format="WEBP", lossless=True, method=6, quality=100)
-    lossless = encoded.getvalue()
-    if lossless[12:16] != b"VP8L":
-        return
-    # ALPH stores VP8L's green channel without its five-byte image header.
-    length = unpack_from("<I", lossless, 16)[0]
-    payload = bytes([flags]) + lossless[25:20 + length]
-    if len(payload) >= size:
-        return
-    alpha = b"ALPH" + pack("<I", len(payload)) + payload + b"\x00" * (len(payload) % 2)
-    body = data[8:offset] + alpha + data[offset + 8 + size + size % 2:]
-    candidate = b"RIFF" + pack("<I", len(body)) + body
-    with Image.open(BytesIO(candidate)) as decoded:
-        if decoded.convert("RGBA").tobytes() != pixels.tobytes():
-            raise ValueError(f"Alpha optimization changed pixels: {path.name}")
-    path.write_bytes(candidate)
+# Preserve translucent edges while removing nearly invisible noise from solid areas.
+ALPHA_TABLE = [0 if value <= 4 else 255 if value >= 249 else value for value in range(256)]
 
 
 def main():
@@ -64,11 +26,14 @@ def main():
             target = Path(staging) / path.with_suffix(".webp").name
             with Image.open(path) as original:
                 image = original.convert(mode)
-                if path.parent == ASSETS / "weapons":
+                weapon = path.parent == ASSETS / "weapons"
+                quality = 76 if background else 89
+                if weapon:
+                    quality = 83
                     image.thumbnail((WEAPON_PREVIEW_WIDTH, WEAPON_PREVIEW_WIDTH), Image.Resampling.LANCZOS)
-                image.save(target, quality=90 if background else 92, alpha_quality=95, method=6)
-                if path.stem in REPACK_ALPHA:
-                    repack_alpha(target)
+                if mode == "RGBA":
+                    image.putalpha(image.getchannel("A").point(ALPHA_TABLE))
+                image.save(target, quality=quality, alpha_quality=96 if weapon else 95, method=6)
                 with Image.open(target) as decoded:
                     decoded.load()
                     if decoded.format != "WEBP" or decoded.size != image.size or decoded.mode != mode:

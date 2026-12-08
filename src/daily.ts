@@ -31,7 +31,7 @@ export function isDateKey(value: unknown): value is string {
 export function dailySeed(dateKey: string) { return dateKey.replaceAll('-', '') }
 
 // FNV-1a seeds one independent Mulberry32 stream for the menu or for a single attempt.
-function seededRandom(key: string) {
+export function seededRandom(key: string) {
   let state = 0x811c9dc5
   for (let i = 0; i < key.length; i++) state = Math.imul(state ^ key.charCodeAt(i), 0x01000193)
   return () => {

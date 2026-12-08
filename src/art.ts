@@ -1,18 +1,12 @@
 import type { HammerId, HammerKind, Strike } from './forge'
 import type { WeaponForm, WeaponId } from './catalog'
 import { line } from './sprite'
-import { drawWeapon, originalImage, anvilSource } from './weapon-art'
+import { weaponFrame, originalImage, anvilSource } from './weapon-art'
 
 import { drawPlacement, placement } from './anvil-placement'
 
 type Ctx = CanvasRenderingContext2D
 
-function canvas(w: number, h: number) {
-  const surface = document.createElement('canvas')
-  surface.width = w
-  surface.height = h
-  return surface
-}
 function randomSource(seed: number) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -138,51 +132,6 @@ export function drawForge(c: Ctx, now: number, lift: number, impacts: ForgeImpac
   return hammerImage.complete
 }
 
-type Blueprint = { image: HTMLCanvasElement; originX: number; originY: number }
-const blueprints = new Map<string, Blueprint>()
-function blueprintFor(id:WeaponId, form:WeaponForm) {
-  const key = id + ':' + form
-  const cached = blueprints.get(key)
-  if (cached) return cached
-  const sprite = canvas(260,170)
-  const c = sprite.getContext('2d')!
-  c.translate(100,90)
-  c.rotate(-.32)
-  // Reserve the full blade's space so 无字 can bloom without moving its grip.
-  drawWeapon(c,id,form,0,0,id === 'wuzi' ? 1 : 0)
-  // Keep objects optically centered as silhouettes change (curves, tassels,
-  // pairs). Measure once instead of maintaining a second set of sprite bounds.
-  const pixels = c.getImageData(0,0,sprite.width,sprite.height).data
-  let left=sprite.width, top=sprite.height, right=0, bottom=0
-  for(let y=0;y<sprite.height;y++) {
-    for(let x=0;x<sprite.width;x++) {
-      if(pixels[(y*sprite.width+x)*4+3]===0) continue
-      left=Math.min(left,x)
-      right=Math.max(right,x)
-      top=Math.min(top,y)
-      bottom=Math.max(bottom,y)
-    }
-  }
-  const w=right-left+1, h=bottom-top+1
-  const image=canvas(Math.max(w+12,140),Math.max(h+8,55))
-  const offsetX = Math.floor((image.width-w)/2)-left, offsetY = Math.floor((image.height-h)/2)-top
-  const bp = { image, originX: 100 + offsetX, originY: 90 + offsetY }
-  if (id === 'wuzi') paintBlueprint(image, bp, id, form, 0, 0)
-  else image.getContext('2d')!.drawImage(sprite,offsetX,offsetY)
-  blueprints.set(key,bp)
-  return bp
-}
-
-function paintBlueprint(surface: HTMLCanvasElement, bp: Blueprint, id: WeaponId, form: WeaponForm, time: number, motion: number) {
-  const c = surface.getContext('2d')!
-  c.clearRect(0,0,surface.width,surface.height)
-  c.save()
-  c.translate(bp.originX,bp.originY)
-  c.rotate(-.32)
-  drawWeapon(c,id,form,0,time,motion)
-  c.restore()
-}
-let animatedSprite: HTMLCanvasElement | undefined
 export function drawBlueprint(ctx:Ctx,width:number,height:number,id:WeaponId,form:WeaponForm,time?:number,motion=0):void{
   const original = originalImage(id, form)
   const surface = ctx.canvas
@@ -196,33 +145,20 @@ export function drawBlueprint(ctx:Ctx,width:number,height:number,id:WeaponId,for
   const changed = surface.dataset.artId !== id || surface.dataset.form !== form
   surface.dataset.artId = id
   surface.dataset.form = form
-  surface.classList.toggle('original-art', !!original)
+  surface.classList.add('original-art')
   ctx.clearRect(0,0,width,height)
-  let image: HTMLImageElement | HTMLCanvasElement
-  if (original) {
-    if (!original.complete) {
-      if (changed) original.addEventListener('load', () => {
-        if (surface.isConnected && surface.dataset.artId === id && surface.dataset.form === form) drawBlueprint(ctx,width,height,id,form)
-      }, { once: true })
-      return
-    }
-    if (!original.naturalWidth) return
-    image = original
-  } else {
-    const bp = blueprintFor(id,form)
-    image = bp.image
-    if (time !== undefined && (form === 'tianzhu' || id === 'yinghe' || id === 'wuzi')) {
-      animatedSprite ??= canvas(image.width,image.height)
-      if (animatedSprite.width !== image.width) animatedSprite.width = image.width
-      if (animatedSprite.height !== image.height) animatedSprite.height = image.height
-      paintBlueprint(animatedSprite, bp, id, form, time, motion)
-      image = animatedSprite
-    }
+  if (!original.complete) {
+    if (changed) original.addEventListener('load', () => {
+      if (surface.isConnected && surface.dataset.artId === id && surface.dataset.form === form) drawBlueprint(ctx,width,height,id,form,time,motion)
+    }, { once: true })
+    return
   }
+  if (!original.naturalWidth) return
+  const image = weaponFrame(id,form,time ?? 0,motion)
   const scale=Math.min(width/image.width,height/image.height)
   ctx.save()
-  ctx.imageSmoothingEnabled=!!original
-  if (original) ctx.imageSmoothingQuality='high'
+  ctx.imageSmoothingEnabled=true
+  ctx.imageSmoothingQuality='high'
   ctx.drawImage(image,(width-image.width*scale)/2,(height-image.height*scale)/2,image.width*scale,image.height*scale)
   ctx.restore()
 }

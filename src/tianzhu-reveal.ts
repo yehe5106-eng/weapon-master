@@ -1,5 +1,6 @@
 import type { WeaponId } from './catalog'
 import { drawHammer } from './art'
+import { drawWeaponAura, hasWeaponAura } from './tianzhu-aura'
 import { revealModel, type RevealModel } from './reveal-model'
 
 const film = new URL('./assets/reveal/xianyue.mp4', import.meta.url).href
@@ -13,7 +14,7 @@ function ease(t: number) {
 }
 
 // All coordinates are in the reference film's 1250 × 668 frame.
-function paintSword(ctx: CanvasRenderingContext2D, model: RevealModel, t: number) {
+function paintSword(ctx: CanvasRenderingContext2D, id: WeaponId, model: RevealModel, t: number) {
   const rise = ease((t - .47) / .88)
   const phase = clamp((t - 1.55) / 3.66)
   const restTilt = Math.acos(.42)
@@ -26,6 +27,14 @@ function paintSword(ctx: CanvasRenderingContext2D, model: RevealModel, t: number
   ctx.translate(580 + 45 * rise, 380 - 50 * rise)
   ctx.rotate(turn)
   ctx.scale(scale, scale)
+  if (t > contactTime && hasWeaponAura(id)) {
+    ctx.save()
+    ctx.translate(0, dy)
+    const unit = model.width / 100
+    ctx.scale(unit, unit * ease((t - contactTime) / .7))
+    drawWeaponAura(ctx, id, t - contactTime)
+    ctx.restore()
+  }
   ctx.drawImage(model.render(yaw), dx, dy - model.radius)
   if (t < .50) {
     const rim = ctx.getTransform().transformPoint({x: model.hitX + dx, y: model.hitY * Math.cos(yaw) + model.hitDepth * Math.sin(yaw) + dy})
@@ -38,15 +47,17 @@ function paintSword(ctx: CanvasRenderingContext2D, model: RevealModel, t: number
   ctx.restore()
 }
 
-export function createReveal(button: HTMLButtonElement) {
+export function createReveal(button: HTMLButtonElement, archiveReplay = false) {
   const video = button.querySelector('video')!
   const canvas = button.querySelector('canvas')!
   const ctx = canvas.getContext('2d')!
   let prepared: WeaponId | undefined
   let pending: Promise<RevealModel | null> = Promise.resolve(null)
   let model: RevealModel | null = null
-  let current: {contact: () => void; finish: () => void; landed: boolean; startedAt: number} | null = null
+  let current: {id: WeaponId; contact: () => void; finish: () => void; landed: boolean; startedAt: number} | null = null
   let lastFrame = -1
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  let stillFrame = false
   let soundEnabled = true
   const decodedSounds = new Map<string, Promise<AudioBuffer>>()
   let fallback: {audio: AudioContext; track: AudioBuffer; gain: GainNode} | undefined
@@ -69,7 +80,7 @@ export function createReveal(button: HTMLButtonElement) {
     prepared = id
     model = null
     const src = id === 'xianyue' ? film : stage
-    if (video.src !== src) { video.src = src; video.load() }
+    if (video.src !== src) { video.preload = 'auto'; video.src = src; video.load() }
     pending = id === 'xianyue' ? Promise.resolve(null) : revealModel(id)
     // A decode error can occur before the player takes the triggering swing.
     void pending.catch(() => {})
@@ -92,11 +103,11 @@ export function createReveal(button: HTMLButtonElement) {
   }
   function tick() {
     const run = current
-    if (!run || button.hidden) return
+    if (!run || button.hidden || stillFrame) return
     const time = video.currentTime
     const frame = Math.floor(time * 30)
     if (model && frame !== lastFrame) {
-      paintSword(ctx, model, frame/30)
+      paintSword(ctx, run.id, model, frame/30)
       lastFrame = frame
     }
     if (!run.landed && time >= contactTime) {
@@ -105,21 +116,25 @@ export function createReveal(button: HTMLButtonElement) {
     }
   }
   async function start(id: WeaponId, sound: boolean, audio: AudioContext | undefined, contact: () => void, finish: () => void) {
-    prepare(id)
     soundEnabled = sound
-    const run = {contact, finish, landed: false, startedAt: performance.now()}
+    const run = {id, contact, finish, landed: false, startedAt: performance.now()}
     current = run
+    stillFrame = reducedMotion.matches
+    if (stillFrame && !archiveReplay) { end(); return }
     try {
+      prepare(id)
       const ready = await pending
       if (run !== current) return
       model = ready
       canvas.hidden = !model
-      video.muted = !soundEnabled
-      video.currentTime = 0
-      if (model) paintSword(ctx, model, 0)
+      video.muted = !soundEnabled || stillFrame
+      const time = stillFrame ? 5.15 : 0
+      video.currentTime = time
+      if (model) paintSword(ctx, run.id, model, time)
       lastFrame = 0
       button.hidden = false
       button.focus({preventScroll: true})
+      if (stillFrame) return
       try { await video.play() }
       catch (err) {
         if (run !== current) return
@@ -155,8 +170,12 @@ export function createReveal(button: HTMLButtonElement) {
     if (fallback) fallback.gain.gain.value = Number(on)
     else video.muted = !on
   }
-  return {prepare, start, tick, cancel, skip: end, setSound,
+  function handleSkipKey(event: KeyboardEvent) {
+    if (!current || (event.code !== 'Space' && event.code !== 'Escape')) return
+    event.preventDefault()
+    if (event.code === 'Escape' || performance.now() - current.startedAt >= 400) end()
+  }
+  return {prepare, start, tick, cancel, skip: end, setSound, handleSkipKey,
     get active() { return !!current },
-    get startedAt() { return current?.startedAt ?? 0 },
   }
 }

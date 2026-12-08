@@ -46,7 +46,7 @@ test('零币 v4 的十款旧剑补发 98 币，最近成品可处置，再读原
   const { commissions, embers, currentSettled, lastMilestoneBounty, ...old } = game
   const backup = { ...old, version: 4, revision: 72, coins: 0 }
   const migrated = parseGameBackup(JSON.stringify(backup))
-  assert.equal(migrated.version, 7)
+  assert.equal(migrated.version, 8)
   assert.equal(migrated.coins, 98)
   assert.equal(migrated.embers, 0)
   assert.equal(migrated.revision, 72)

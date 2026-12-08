@@ -1,0 +1,60 @@
+.vortex-board { --brass: #d8a968; --hud-edge: #4b4943; color: var(--text); }
+.vortex-readout { display: grid; grid-template-columns: minmax(0,1fr) minmax(90px,.55fr) auto 42px; gap: 16px; align-items: center; padding: 0 3px 12px; }
+.vortex-readout small { display: block; color: #b8b1a5; font-size: 11px; line-height: 1.3; letter-spacing: .08em; }
+.vortex-readout strong { display: block; line-height: 1.3; }
+.vortex-rank { display: flex; align-items: center; gap: 11px; }
+.vortex-rank strong { font-size: 18px; font-family: 'Songti SC','STSong',serif; color: #ffe1b2; }
+.vortex-eye { width: 35px; height: 30px; flex-shrink: 0; background: radial-gradient(ellipse at 50% 54%, #211d25 0 23%,#993f29 25% 36%,#ffc474 37% 43%,#a75b38 45% 56%,#47342a 57% 68%,transparent 70%); transform: rotate(-15deg); }
+.vortex-weight strong, .vortex-clock strong { color: #f0d0a0; font: 650 22px/1.25 var(--mono); font-variant-numeric: tabular-nums; }
+.vortex-weight em { font: normal 12px system-ui,sans-serif; color: #c8baa5; margin-left: 4px; }
+.vortex-clock strong { color: #e9e4d9; }
+.vortex-clock strong.vortex-last { color: #ff9369; }
+.vortex-stop { justify-self: end; width: 38px; min-height: 38px; border: 1px solid #6b6156; border-radius: 4px; background: #302c29; color: #f4cb9c; font: bold 17px/1 var(--mono); }
+.vortex-stop:hover { background: #44382c; }
+.vortex-scene { position: relative; overflow: hidden; border: 1px solid #665b49; border-radius: 3px; background: #332e2a; }
+.vortex-scene::after { content: ''; position: absolute; pointer-events: none; inset: 0; box-shadow: inset 0 0 0 1px #f2c08124; }
+.vortex-field { display: block; width: 100%; height: clamp(230px,49dvh,460px); outline-offset: -4px; cursor: crosshair; touch-action: none; }
+.vortex-field:focus:not(:focus-visible) { outline: none; }
+.vortex-field:focus-visible { outline: 1px dashed #f6dd936e; }
+.vortex-condition, .vortex-feedback { position: absolute; pointer-events: none; font: 600 12px/1.4 system-ui,sans-serif; background: #1b2428ec; border: 1px solid #7f9a9d; color: #c2eeed; border-radius: 3px; padding: 4px 8px; }
+.vortex-condition { left: 10px; top: 10px; }
+.vortex-feedback { bottom: 10px; right: 10px; color: #ffdaad; border-color: #a38056; background: #28221cea; }
+.vortex-stick { pointer-events: none; position: absolute; z-index: 1; width: 74px; height: 74px; border: 2px solid #ffdb94bf; border-radius: 50%; background: #261f1a80; box-shadow: 0 0 0 1px #231e19a6; transform: translate(-50%,-50%); }
+.vortex-stick i { position: absolute; width: 24px; height: 24px; left: 50%; top: 50%; margin: -12px 0 0 -12px; border: 1px solid #ffe0b3; border-radius: 50%; background: #e5a261cf; }
+.vortex-curtain { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; background: #101419b8; }
+.vortex-curtain > div { min-width: 152px; padding: 17px; border-radius: 4px; border: 1px solid #85705b; background: #292826; text-align: center; }
+.vortex-curtain strong { display: block; margin-bottom: 10px; color: #f7e1be; font: bold 20px/1.5 'Songti SC','STSong',serif; }
+.vortex-curtain button { padding: 6px 18px; min-height: 38px; }
+.vortex-board [hidden] { display: none; }
+.vortex-goals { margin: 12px 1px 8px; display: grid; grid-template-columns: repeat(3,1fr); gap: 4px; font: 12px var(--mono); }
+.vortex-goals span { color: #adaaa2; }
+.vortex-goals b { color: #9a8f79; letter-spacing: .03em; }
+.vortex-goals span.earned, .vortex-goals span.earned b { color: #ffc982; }
+.vortex-track { display: block; height: 5px; overflow: hidden; margin-bottom: 5px; border-radius: 1px; background: #494540; }
+.vortex-track i { display: block; width: 0; height: 100%; background: linear-gradient(90deg,#c87841,#f1ba76); }
+.vortex-controls, .vortex-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 14px; font-size: 12px; line-height: 1.65; }
+.vortex-controls { margin-top: 9px; color: #b8babb; }
+.vortex-controls > span:first-child, .vortex-controls > .vortex-touch-control { color: #dfd5c2; }
+.vortex-touch-control { display: none; }
+.vortex-legend { margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--hud-edge); color: #bdb9b0; }
+.vortex-legend span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.vortex-legend strong { color: #e3d6bf; font-weight: 600; }
+.vortex-legend i { display: inline-block; width: 12px; height: 9px; margin-right: 1px; }
+.vortex-legend .v-pool { border-radius: 50%; border: 2px solid #649a9f; background: #366274; }
+.vortex-legend .v-meteor { width: 9px; height: 9px; margin-right: 4px; transform: rotate(35deg); border: 2px solid #d57747; background: #ffd58a; }
+.vortex-legend .v-chest { border-radius: 2px 2px 0 0; border: 1px solid #bca27c; background: linear-gradient(90deg,transparent 35%,#cfb37c 36% 61%,transparent 62%),linear-gradient(#696960 38%,#2b312f 39% 60%,#5e5b51 61%); }
+.vortex-companion { margin-top: 5px; color: #ccc5a9; font-size: 12px; line-height: 1.55; }
+@media (pointer:coarse) {
+  .vortex-touch-control { display: inline; }
+  .vortex-desktop-control { display: none; }
+}
+@media (max-width: 520px) {
+  .vortex-readout { grid-template-columns: 1.3fr .8fr .9fr auto; gap: 6px; padding: 0 0 9px; }
+  .vortex-rank { gap: 5px; }
+  .vortex-eye { width: 23px; height: 26px; }
+  .vortex-rank strong { font-size: 15px; white-space: nowrap; }
+  .vortex-weight strong, .vortex-clock strong { font-size: 19px; }
+  .vortex-stop { width: 34px; min-height: 36px; }
+  .vortex-field { height: clamp(260px,47dvh,440px); }
+  .vortex-controls, .vortex-legend { column-gap: 8px; }
+}

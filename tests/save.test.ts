@@ -3,6 +3,7 @@ import test from 'node:test'
 import { ensureDaily, strikeDaily } from '../src/daily.ts'
 import { fulfillCommission } from '../src/commissions.ts'
 import { newSword } from '../src/forge.ts'
+import { freshMinigames, settleMatch } from '../src/minigames/wages.ts'
 import { chapters, weaponIds } from '../src/catalog.ts'
 import { armFire, equipHammer, rewindStrike, canClaim, claimChapter, collectionState, designateKeeper, exportGame, forgedCount, freshGame, importGame, loadGame, parseGameBackup, saveChange, stageOf, startForge, strikeGame } from '../src/save.ts'
 
@@ -117,6 +118,31 @@ test('按首铸领取四章：拒绝跨章、重复领取及提前选镇坊剑�
 })
 
 const key = 'weapon-master.forge.v1'
+test('v7 存档保留旧剑和进行中的试炼，炉薪与余额按同一修订写入且可导入恢复', async () => {
+  const memory = testStorage()
+  const game = claimedGame()
+  startForge(game, 'qinghe')
+  for (let n = 0; n < 6; n++) strikeGame(game, () => .999)
+  ensureDaily(game, '2026-12-08')
+  strikeDaily(game)
+  const {minigames, ...old} = game
+  memory.set(key, JSON.stringify({...old, version: 7, revision: 5}))
+  const migrated = await loadGame()
+  assert.deepEqual(migrated, {...old, version: 8, revision: 5, minigames: freshMinigames()})
+  assert.deepEqual(JSON.parse(memory.get(key)!), migrated)
+
+  const settle = () => saveChange(5, draft => { settleMatch(draft, 1, 500, 3) })
+  const commits = await Promise.all([settle(), settle()])
+  assert.equal(commits.filter(commit => commit.applied).length, 1)
+  const saved = await loadGame()
+  assert.equal(saved.coins, old.coins + 3)
+  assert.equal(saved.minigames.rewardedRuns, 1)
+  assert.equal(saved.minigames.rewardedCoins, 3)
+  assert.deepEqual(saved.minigames.threeStarStages, [1])
+  assert.deepEqual(parseGameBackup(await exportGame()), saved)
+  assert.throws(() => parseGameBackup(JSON.stringify({...saved, minigames: {...saved.minigames, rewardedRuns: 8}})), /存档/)
+})
+
 test('首次读取即落盘，空余额与旧局在升级后均可恢复', async () => {
   const memory = testStorage()
   const first = await loadGame()
@@ -129,7 +155,7 @@ test('首次读取即落盘，空余额与旧局在升级后均可恢复', async
   memory.set(key, JSON.stringify({ ...old, version: 3, revision: 9, claimedChapters: 1, current: sword, records }))
   const migrated = await loadGame()
   assert.equal(migrated.welcomeCoinsGranted, true)
-  assert.equal(migrated.version, 7)
+  assert.equal(migrated.version, 8)
   assert.equal(migrated.coins, 22)
   assert.equal(migrated.commissions.length, 3)
   assert.deepEqual(migrated.records, records)
@@ -182,7 +208,7 @@ test('旧剑架、成品和未打满六锤的在制剑可续用，第六锤保�
     records:{yangui:{count:8,last:archive,best:archive}}}
   memory.set(key,JSON.stringify(old))
   const migrated = await loadGame()
-  assert.equal(migrated.version,7)
+  assert.equal(migrated.version,8)
   assert.equal(migrated.coins,22)
   assert.equal(migrated.commissions.length,3)
   assert.equal(migrated.selected,old.selected)
@@ -197,7 +223,7 @@ test('旧剑架、成品和未打满六锤的在制剑可续用，第六锤保�
   assert.equal(finished.records.tongqian!.count,1)
   assert.deepEqual(finished.records.tongqian!.last.strikes,finished.current!.strikes)
   assert.deepEqual(finished.records.yangui,old.records.yangui)
-  assert.equal(JSON.parse(memory.get(key)!).version,7)
+  assert.equal(JSON.parse(memory.get(key)!).version,8)
   memory.set(key,JSON.stringify({...old,claimed:false,current:null,records:{}}))
   assert.equal(stageOf(await loadGame()),'waiting')
 })
@@ -211,7 +237,7 @@ test('已超过六锤的旧在制剑仅收录一次，原已完成的短局保�
     assert.equal(stageOf(game),'finished')
     assert.equal(game.records.qinghe!.count,1)
     assert.equal(game.records.qinghe!.last.score,current.score)
-    assert.equal(game.version,7)
+    assert.equal(game.version,8)
     assert.equal(game.coins,22)
     assert.equal(game.currentSettled,false)
     assert.equal(game.commissions.length,3)
@@ -301,7 +327,7 @@ test('旧版备份升级并移除锤击、成品和存档中的未知字段', as
   })
   const preview = parseGameBackup(backup)
   assert.equal(memory.has(key), false)
-  assert.equal(preview.version, 7)
+  assert.equal(preview.version, 8)
   assert.equal(preview.coins, 22)
   assert.deepEqual(preview.current, { ...newSword(), score: 8, strikes: sword.strikes })
   assert.deepEqual(preview.records.yangui!.last, { score: 11, strikes: oldSword([5, 6], 2).strikes })
@@ -361,7 +387,7 @@ test('v5 迁移保留铸币、求剑帖、余烬和历史锤录，只初始化�
   memory.set(key, JSON.stringify(old))
   const saved = await loadGame()
   assert.deepEqual(saved, {
-    ...old, version: 7, equippedHammer: 'iron', unlockedHammers: ['iron'],
+    ...old, version: 8, equippedHammer: 'iron', unlockedHammers: ['iron'],
     current: { ...newSword(), ...old.current },
   })
   assert.deepEqual(JSON.parse(memory.get(key)!), saved)
@@ -458,7 +484,7 @@ test('v6、v7 的旧中正+2锤录按原分读入，同一炉的下一锤使用�
   }
 })
 
-test('带加成、过热与封顶的 v7 锤录可导出、导入并恢复', async () => {
+test('带加成、过热与封顶的锤录可导出、导入并恢复', async () => {
   const memory = testStorage()
   const game = claimedGame()
   startForge(game, 'qinghe')
@@ -499,7 +525,7 @@ test('v6 保留锻锤、铸币和进行中的炉火，旧最佳纪录保留原�
   const old = { ...progress, version: 6, records: { bailu: { count: 4, best: oldRecord, last: oldRecord } } }
   memory.set(key, JSON.stringify(old))
   const migrated = await loadGame()
-  assert.deepEqual(migrated, { ...old, version: 7, chronicles: {}, daily: null, lastDailyRewardDate: null, lastChronicle: null })
+  assert.deepEqual(migrated, { ...old, version: 8, chronicles: {}, daily: null, lastDailyRewardDate: null, lastChronicle: null })
   assert.deepEqual(await loadGame(), migrated)
   for (let i = 1; i < 6; i++) strikeGame(migrated, () => 0)
   const record = migrated.records.bailu!

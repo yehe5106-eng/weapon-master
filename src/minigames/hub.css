@@ -1,0 +1,79 @@
+#open-workyard { min-height: 36px; padding: 5px 9px; color: #e1caac; white-space: nowrap; }
+#open-workyard:hover { color: #ffe0af; background: #312d28; border-radius: 4px; }
+#workyard { width: min(660px,calc(100% - 24px)); overflow: auto; background: #1d2126; border-color: #65584a; }
+#workyard[data-view="playing"] { width: min(890px,calc(100% - 20px)); max-height: 95dvh; }
+#workyard .modal-top { justify-content: space-between; padding: 10px 16px; }
+#workyard h2 { font-size: 18px; gap: 9px; }
+#workyard h2 .icon { color: var(--amber); }
+.workyard-body { padding: 18px; }
+.yard-wages { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 15px; font-size: 13px; color: #bdb8ad; }
+.yard-wages div { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; color: #efe6d7; }
+.yard-wages .icon { width: 15px; height: 15px; color: var(--amber); }
+.yard-wages b { color: #f2cca0; font: 600 15px var(--mono); }
+.yard-jobs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-top: 15px; }
+.yard-card { padding: 0; overflow: hidden; text-align: left; border: 1px solid #4a5055; border-radius: 4px; background: #242a2f; }
+.yard-card canvas { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+.melt-card { border-color: #966a43; background: #302922; }
+.melt-card:hover { border-color: #f5b871; background: #372c23; }
+.job-copy { display: grid; gap: 4px; padding: 12px 14px; }
+.job-copy strong, .yard-result h3 { font: 650 22px/1.45 'Songti SC','STSong',serif; letter-spacing: .08em; }
+.job-copy span,.yard-note { font-size: 13px; color: #c2b8a9; }
+.job-copy b { margin-top: 7px; font-size: 13px; color: #fac48c; }
+.vortex-card { border-color: #687a76; background: #232d2d; }
+.vortex-card:hover { background: #283636; border-color: #a5c4b0; }
+.vortex-card .job-copy b { color: #c0d8c7; }
+.yard-maps { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 6px; }
+.yard-maps button { min-width: 0; padding: 0; overflow: hidden; background: #262c30; border: 1px solid #596059; border-radius: 3px; font-size: 13px; }
+.yard-maps img { display: block; width: 100%; height: auto; }
+.yard-maps strong { display: block; margin: 6px 1px; }
+
+.yard-config { display: grid; gap: 13px; margin-top: 19px; }
+.yard-config fieldset { margin: 0; padding: 11px 14px 13px; border: 1px solid #41464d; border-radius: 4px; }
+.yard-config legend { padding: 0 6px; font-size: 14px; font-weight: 650; }
+.yard-config p,.yard-start span { color: var(--dim); font-size: 13px; line-height: 1.55; }
+.yard-config p { margin-top: 8px; }
+.yard-config p b { color: #eacd9c; }
+.yard-tabs { display: flex; gap: 6px; }
+.yard-tabs button, .stage-grid button { border: 1px solid #484d53; background: #24282e; border-radius: 3px; }
+.yard-tabs button { padding: 7px 12px; font-size: 14px; }
+.yard-config button[aria-pressed="true"] { color: #ffcc91; border-color: #b48550; background: #382f25; }
+.stage-grid { display: grid; grid-template-columns: repeat(6, minmax(0,1fr)); gap: 5px; margin-top: 11px; }
+.stage-grid button { display: grid; gap: 3px; padding: 6px 1px; color: #deccaa; }
+.stage-grid button:disabled { color: #8a8d91; background: #202428; border-color: #353a40; }
+.stage-grid b { font: bold 15px var(--mono); }
+.stage-grid small { font-size: 10px; }
+.yard-companion select { width: 100%; padding: 7px 10px; font: inherit; font-size: 14px; color: var(--text); background: #292e33; border: 1px solid #55595e; border-radius: 3px; }
+.yard-payout-rule { margin-top: 14px; color: #c4b8a5; font-size: 12px; line-height: 1.55; }
+.yard-start { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; }
+.yard-start b { color: #e3d5bf; font: 600 14px var(--mono); }
+.yard-start .primary { width: min(62%,240px); }
+.yard-result { text-align: center; padding: 10px 0 22px; }
+.yard-stars { color: #ebaf5f; font-size: 33px; letter-spacing: .13em; }
+.yard-result h3 { margin: 5px 0; }
+.yard-result p { color: #beb9ae; font-size: 14px; }
+.yard-result p strong { margin-left: 5px; color: #ffcf98; font: 600 27px var(--mono); }
+.yard-pay { display: flex; justify-content: space-between; align-items: center; padding: 12px; border: 1px solid #756348; border-radius: 4px; background: #322d25; }
+.yard-pay strong { color: #ffcb87; }
+.yard-note { padding-top: 6px; }
+#workyard[data-view="result"] .yard-wages { margin: 17px 0; }
+.yard-result-actions { display: grid; gap: 7px; }
+.yard-result-actions .light { min-height: 34px; color: var(--dim); }
+.workyard-exit[hidden] { display: none; }
+#workyard:has(.workyard-exit:not([hidden])) .workyard-body { display:none; }
+.workyard-exit,.yard-save { padding: 15px; }
+.workyard-exit p,.yard-save { color: #dbcbb8; font-size: 14px; line-height: 1.65; }
+.workyard-exit div { display: flex; gap: 10px; margin-top: 14px; }
+.workyard-exit div button { width: 50%; }
+@media (max-width: 690px) {
+  #open-workyard { padding: 4px 2px; }
+}
+@media (max-width: 480px) {
+  .utilities { gap: 4px; }
+  #open-workyard .icon, #open-daily .icon { display: none; }
+  .yard-jobs { gap: 7px; }
+  .workyard-body { padding: 12px; }
+  .job-copy { padding: 9px; }
+  .job-copy strong { font-size: 19px; }
+  .job-copy span { font-size: 12px; }
+  .yard-wages { gap: 4px 7px; font-size: 12px; }
+}

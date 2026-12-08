@@ -1,3 +1,5 @@
+import { createWorkyard } from './minigames/hub'
+import { settleMatch, settleVortex } from './minigames/wages'
 import { createWorkshopSound } from './workshop-sound'
 import './style.css'
 import { createReveal } from './tianzhu-reveal'
@@ -20,7 +22,7 @@ import { icon, paintIcons } from './icons'
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const tierMarkup = tiers.map(t => `<li style="--tier:${t.color}" data-rank="${t.name}"><div><b>${t.name}</b><small>${t.min}–${t.max}</small></div></li>`).join('')
 $('app').innerHTML = `
-<header><div class="mast"><div class="brand"><span class="mark">${icon('hammer')}</span><strong>武器大师</strong><span class="brand-en">WEAPON MASTER</span></div><div class="utilities"><button id="open-daily" type="button" aria-haspopup="dialog">${icon('spark')}<span>今日炉火</span></button><button id="open-save" type="button" aria-haspopup="dialog">存档</button><button id="sound" aria-pressed="true"></button></div></div></header>
+<header><div class="mast"><div class="brand"><span class="mark">${icon('hammer')}</span><strong>武器大师</strong><span class="brand-en">WEAPON MASTER</span></div><div class="utilities"><button id="open-daily" type="button" aria-haspopup="dialog">${icon('spark')}<span>今日炉火</span></button><button id="open-workyard" type="button" aria-haspopup="dialog">${icon('anvil')}<span>炉外杂役</span></button><button id="open-save" type="button" aria-haspopup="dialog">存档</button><button id="sound" aria-pressed="true"></button></div></div></header>
 <main id="workshop" aria-label="锻造工坊">
   <section class="rack panel" aria-labelledby="rack-title"><div class="rack-heading"><div class="rack-label"><h2 id="rack-title">${icon('sword')}剑架</h2><span id="coin-balance"></span><span id="ember-balance" title="低阶成品回炉可积攒余烬，满 3 点自动凝成 1 铸币"></span></div><div class="rack-tools"><p id="rack-status"></p><select id="rack-chapter" aria-label="剑架章节">${chapters.map((ch,i)=>`<option value="${i}">${ch.name}</option>`).join('')}</select></div></div>
     <div class="rack-grid">${weaponIds.map(id => `<button class="rack-item" data-weapon="${id}" aria-label="${weapons[id].name}"><canvas id="rack-${id}" width="208" height="102" aria-hidden="true"></canvas><span>${weapons[id].name}</span></button>`).join('')}</div>
@@ -44,7 +46,7 @@ $('app').innerHTML = `
           <canvas id="forge" tabindex="-1" aria-keyshortcuts="Space Escape 1 2 R" aria-label="山间铁铺中的青禾、铁砧与锻锤"></canvas><div id="impact" aria-hidden="true"></div>
         </div>
         <span class="place">${icon('pin')}山间铁铺</span><button id="expand" class="expand" aria-label="框内全景预览" title="框内全景预览">${icon('expand')}</button>
-        <button type="button" id="tianzhu-reveal" aria-label="天铸显剑，轻点跳过" hidden><video preload="auto" playsinline disablepictureinpicture aria-hidden="true"></video><canvas width="1250" height="668" aria-hidden="true"></canvas></button>
+        <button type="button" id="tianzhu-reveal" class="reveal-screen" aria-label="天铸显剑，轻点跳过" hidden><video preload="auto" playsinline disablepictureinpicture aria-hidden="true"></video><canvas width="1250" height="668" aria-hidden="true"></canvas></button>
       </div></div>
       <div class="controls"><div class="stamp-heading"><h2>${icon('hammer')}<span id="forge-mode">六锤定器</span></h2><span id="hammer-badge"></span><small id="stamp-count"></small></div>
       <ol class="hammer-stamps" id="stamps" aria-label="按落锤顺序排列的锤印"></ol>
@@ -82,6 +84,7 @@ $('app').innerHTML = `
 <p id="save-error" role="alert" hidden></p>
 <div role="status" aria-live="polite" class="sr" id="announce"></div>
 <dialog id="result" aria-labelledby="result-title"><div class="modal-top"><h2 id="result-title">${icon('spark')}铸造完成</h2><button class="close" aria-label="关闭成品卡">×</button></div><div id="card"></div></dialog>
+<dialog id="workyard" aria-labelledby="workyard-title"></dialog>
 <dialog id="daily-dialog" aria-labelledby="daily-title"></dialog>
 <dialog id="save-dialog" aria-labelledby="save-title"><div class="modal-top"><h2 id="save-title">存档管理</h2><button class="close" id="close-save" type="button" aria-label="关闭存档管理" autofocus>×</button></div>
   <div class="save-body"><p>导出 JSON 备份，再到新网址或另一台设备上导入。</p>
@@ -129,6 +132,27 @@ const bailoutLabel = '山客赠炭 · 领取炉火补贴 (+3 铸币)'
 let settlementNote = ''
 const result = $<HTMLDialogElement>('result')
 const dailyDialog = $<HTMLDialogElement>('daily-dialog')
+const workyardDialog = $<HTMLDialogElement>('workyard')
+const workyard = createWorkyard(workyardDialog, {
+  game: () => game,
+  prime: sound.prime,
+  prepareMatch: sound.prepareMatch,
+  clear: tier => { sound.playMatch(tier); sound.vibrate(tier === 3 ? '平锤' : tier === 4 ? '重锤' : '天火锤') },
+  stopMatch: sound.stopMatch,
+  prepareVortex: sound.prepareVortex,
+  swallow: (map, items) => { sound.playSwallows(map, items); sound.vibrate('平锤') },
+  stopVortex: sound.stopVortex,
+  grow: () => { sound.playVortexGrowth(); sound.vibrate('重锤') },
+  settle: async (mode, stage, score, stars) => {
+    let receipt: ReturnType<typeof settleMatch> | undefined
+    const saved = await change(draft => { receipt = mode === 'vortex' ? settleVortex(draft, score, stars) : settleMatch(draft, stage, score, stars) })
+    if (!saved || !receipt) return null
+    refresh()
+    if (receipt.coins) sound.play('coins')
+    return receipt
+  },
+  leave: () => $('open-workyard').focus({preventScroll:true}),
+})
 const dailyOverview = createDailyDialog(dailyDialog, () => void enterTrial())
 const saveDialog = $<HTMLDialogElement>('save-dialog')
 const openSave = $<HTMLButtonElement>('open-save')
@@ -193,6 +217,7 @@ const rackSelect = $<HTMLSelectElement>('rack-chapter')
 const atlas = createAtlas(atlasHost, {
   game: () => game, leave: leaveAtlas, claim: claimBatch, equip: equipWeapon,
   best: id => showResult('best', id),
+  replaySound: () => { sound.prime(); return {enabled:soundOn, audio:sound.context} },
   keeper: async id => {
     const ok = await change(draft => designateKeeper(draft, id))
     if (ok) { refresh(); announce(`镇坊剑为${weapons[id].name}，称号四十锋主`) }
@@ -318,6 +343,7 @@ function refresh() {
   $('blueprint').setAttribute('aria-label', weapon.name + '全貌')
   mainCanvas.setAttribute('aria-label', '铁砧上的' + weapon.name + '与锻锤')
   $('open-atlas').toggleAttribute('disabled', settling)
+  $<HTMLButtonElement>('open-workyard').disabled = settling
   openSave.disabled = settling
   const daily = shown.daily
   const trialComplete = daily && daily.dateKey === todayKey() && dailyComplete(daily)
@@ -575,6 +601,7 @@ function showSavedGame(saved: Game) {
     if (game.daily?.dateKey === todayKey()) dailyOverview.refresh(game.daily, game.keeper)
     else dailyDialog.close()
   }
+  if (workyardDialog.open) { workyard.sync(); return }
   if (wasInTrial && game.daily?.dateKey === todayKey() && dailyComplete(game.daily) && !saveDialog.open) {
     dailyOverview.open(game.daily, game.keeper)
   } else if (!dailyMode && !dailyDialog.open && !saveDialog.open && atlasHost.hidden && stageOf(game) === 'finished') {
@@ -742,6 +769,13 @@ function finishOnBench() {
 }
 $('open-daily').onclick = () => void openDaily()
 $('leave-daily').onclick = leaveTrial
+$('open-workyard').onclick = () => {
+  if (busy || swing || reveal.active || camera.phase === 'leaving') return
+  if (!atlasHost.hidden) leaveAtlas()
+  if (dailyMode) leaveTrial()
+  rhythm.cancelBuffer(); camera.reset(); refresh()
+  workyard.open()
+}
 
 function warmNextForm() {
   const {current, selected} = bench()
@@ -872,6 +906,7 @@ function revealImpact(stroke: Swing, strike: Strike) {
 let lastIdleFrame = ''
 function frame() {
   const now = performance.now()
+  if (workyardDialog.open) { requestAnimationFrame(frame); return }
   if (!atlasHost.hidden) { atlas.animate(now); requestAnimationFrame(frame); return }
   camera.update(now)
   if (reveal.active) {
@@ -1015,11 +1050,9 @@ const tacticKeys: Partial<Record<string, FireChoice | 'rewind'>> = {
   Digit1: 'surge', Numpad1: 'surge', Digit2: 'quench', Numpad2: 'quench', KeyR: 'rewind',
 }
 document.addEventListener('keydown', e => {
+  if (workyardDialog.open) return
   if (reveal.active) {
-    if (e.code === 'Space' || e.code === 'Escape') {
-      e.preventDefault()
-      if (e.code === 'Escape' || performance.now() - reveal.startedAt >= 400) reveal.skip()
-    }
+    reveal.handleSkipKey(e)
     return
   }
   if (camera.phase === 'wide' || result.open || saveDialog.open || dailyDialog.open || !atlasHost.hidden) return

@@ -6,13 +6,11 @@ type Pixels = { w: number; h: number; rgba: Uint8ClampedArray }
 type Profile = { guard: number; strike: number; blade: number; edge?: number }
 export type AnvilSource = {
   image: Image
-  companion?: HTMLCanvasElement
   profile: string
-  // Coordinates in the painter's full-resolution sprite. PNG profiles use visible fractions.
-  guardX?: number
+  nativePair?: boolean
   frameKey?: (sway: number,time: number,motion: number)=>number
-  contact?: Point
-  animate?: (sway: number, time: number, motion: number) => HTMLCanvasElement
+  contact?: readonly [number, number]
+  animate?: (sway: number, time: number, motion: number) => Image
 }
 const W = 1710, H = 920
 const face = [[592,540],[1016,503],[1100,526],[655,566]]
@@ -119,11 +117,11 @@ function geometry(pix: Pixels,mask: Uint8Array | null) {
 // Rotate the source onto its longitudinal axis before tilting the entire sword
 // onto the face. A single plane keeps straight edges straight across the guard.
 function makeTransform(geo: NonNullable<ReturnType<typeof geometry>>, profile: Profile,
-    index: number, count: number, nativeGuard?: number, companionScale=.83) {
-  const guardX = nativeGuard ?? geo.x0 + (geo.x1 - geo.x0) * profile.guard
-  const root = geo.solidAt(.38), far = geo.solidAt(.85), seat = geo.solidAt(profile.strike)
+    index: number, count: number, companionScale: number, contact?: Point) {
+  const guardX = geo.x0 + (geo.x1 - geo.x0) * profile.guard
+  const root = geo.solidAt(.38), far = geo.solidAt(.85), seat = contact ?? geo.solidAt(profile.strike)
   if (!root || !far || !seat) return
-  const sourceAngle = nativeGuard === undefined ? Math.atan2(far.y - root.y, far.x - root.x) : 0
+  const sourceAngle = Math.atan2(far.y - root.y, far.x - root.x)
   const front = count === 2 && index === 1
   const guardOnAnvil = count === 2 ? (front ? 640 : 585) : 605
   const length = profile.blade * (front ? companionScale : 1)
@@ -180,28 +178,34 @@ function supported(point: Point) {
   })
 }
 function prepare(source: AnvilSource) {
-  const base=pixels(source.animate ? source.animate(0,0,1) : source.image)
+  const base=pixels(source.image)
   if (!base) return
   const profile=profiles[source.profile] || defaults
-  const parts=source.companion
-    ? [{image:source.image,pix:base,mask:null},{image:source.companion,pix:pixels(source.companion)!,mask:null}]
-    : (source.profile==='yangui' ? separatePair(base) : [null]).map(mask=>({image:source.image,pix:base,mask}))
+  const masks=source.profile==='yangui' ? separatePair(base) : [null]
   const projected: {image: Image; pix: Pixels; pose: DOMMatrix}[]=[]
   let hit: Point | undefined, backLength=0
-  for (const [i,{image,pix,mask}] of parts.entries()) {
+  for (const [i,mask] of masks.entries()) {
+    const pix=base
     const geo=geometry(pix,mask)
     if (!geo) continue
-    const bladeLength=geo.x1-(source.guardX ?? geo.x0)
-    if (i===0) backLength=bladeLength
-    const relativeLength=source.companion ? bladeLength/backLength : .83
-    const pose=makeTransform(geo,profile,i,parts.length,source.guardX,relativeLength)
+    const length=geo.x1-geo.x0
+    if (i===0) backLength=length
+    const relativeLength=source.nativePair ? length/backLength : .83
+    // Seat the designated solid cutting edge on the face. For a suspended pearl
+    // or a hollow blade, the thickest run at the default strike can be an ornament.
+    let contact: Point | undefined
+    if (source.contact) {
+      const point={x:source.contact[0]*pix.w,y:source.contact[1]*pix.h}
+      const offset=Math.round(point.y)*pix.w+Math.round(point.x)
+      if ((!mask || mask[offset]) && pix.rgba[offset*4+3]>105) contact=point
+    }
+    const pose=makeTransform(geo,profile,i,masks.length,relativeLength,contact)
     if (!pose) continue
-    projected.push({image:mask ? maskedBlade(pix,mask) : image,pix,pose})
-    const contact=source.contact
+    projected.push({image:mask ? maskedBlade(pix,mask) : source.image,pix,pose})
     const candidates=[profile.strike,.55,.48,.65,.72,.81].map(geo.solidAt)
     if (contact) {
-      const offset=Math.round(contact.y)*pix.w+Math.round(contact.x)
-      if ((!mask || mask[offset]) && pix.rgba[offset*4+3]>105) candidates.unshift(contact)
+      const candidate=pose.transformPoint(contact)
+      if (supported(candidate)) hit=candidate
     }
     for (const point of candidates) {
       if (!point || hit) continue

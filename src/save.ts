@@ -3,6 +3,7 @@ import { armSwordFire, rewindSword, hammerBands, hammers, hit, isHammerId, maxPo
 import { createCommissions, readCommissions, smeltCurrentSword, smeltYield, type Commission } from './commissions.ts'
 import { packChronicles, readChronicles, readChronicleEntry, type ChronicleEntry, type Chronicles } from './chronicles.ts'
 import { isDateKey, readDaily, type DailyState } from './daily.ts'
+import { dailyCoinLimit, dailyRunLimit, freshMinigames, stageCount, type Minigames } from './minigames/wages.ts'
 
 const KEY = 'weapon-master.forge.v1'
 const welcomeCoins = 20
@@ -15,19 +16,21 @@ const milestones = [
   { score: 130, coins: 8, label: '首登天铸' },
 ]
 export type Game = {
-  version: 7; revision: number; claimedChapters: number; keeper: WeaponId | null; selected: WeaponId; current: Sword | null
+  version: 8; revision: number; claimedChapters: number; keeper: WeaponId | null; selected: WeaponId; current: Sword | null
   unlockedHammers: HammerId[]; equippedHammer: HammerId
   coins: number; welcomeCoinsGranted: true; embers: number; currentSettled: boolean
   lastMilestoneBounty: MilestoneBounty | null; commissions: Commission[]
   chronicles: Chronicles; lastChronicle: (ChronicleEntry & { weaponId: WeaponId }) | null
   daily: DailyState | null; lastDailyRewardDate: string | null
+  minigames: Minigames
   records: Partial<Record<WeaponId, RecordEntry>>
 }
 export function freshGame(): Game {
   return {
-    version: 7, revision: 0, coins: welcomeCoins, welcomeCoinsGranted: true, claimedChapters: 0,
+    version: 8, revision: 0, coins: welcomeCoins, welcomeCoinsGranted: true, claimedChapters: 0,
     keeper: null, selected: 'qinghe', current: null, records: {}, embers: 0, currentSettled: false,
     chronicles: {}, lastChronicle: null, daily: null, lastDailyRewardDate: null,
+    minigames: freshMinigames(),
     lastMilestoneBounty: null, commissions: [], unlockedHammers: ['iron'], equippedHammer: 'iron',
   }
 }
@@ -138,6 +141,22 @@ function isNonnegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
 
+function isStageList(value: unknown): value is number[] {
+  return Array.isArray(value) && value.length <= stageCount && new Set(value).size === value.length &&
+    value.every(stage => isNonnegativeInteger(stage) && stage >= 1 && stage <= stageCount)
+}
+
+function readMinigames(value: unknown): Minigames | null {
+  if (!isRecord(value)) return null
+  const {dateKey, rewardedRuns, rewardedCoins, best, clearedStages, threeStarStages} = value
+  if (!isDateKey(dateKey) || !isNonnegativeInteger(rewardedRuns) || rewardedRuns > dailyRunLimit ||
+    !isNonnegativeInteger(rewardedCoins) || rewardedCoins > dailyCoinLimit ||
+    rewardedCoins < rewardedRuns || rewardedCoins > 3 * rewardedRuns ||
+    !isRecord(best) || !isNonnegativeInteger(best.match3) || !isNonnegativeInteger(best.vortex) ||
+    !isStageList(clearedStages) || !isStageList(threeStarStages) || threeStarStages.some(stage => !clearedStages.includes(stage))) return null
+  return {dateKey, rewardedRuns, rewardedCoins, best: {match3: best.match3, vortex: best.vortex}, clearedStages, threeStarStages}
+}
+
 function readLog(value: unknown, finished: boolean, version: number): Finished | null {
   if (!isRecord(value) || !Array.isArray(value.strikes) || value.strikes.length > 10 || (finished && value.strikes.length < 2)) return null
   const strikes: LoggedStrike[] = []
@@ -206,7 +225,7 @@ function decodeGame(raw: string) {
   const value: unknown = JSON.parse(raw)
   if (!isRecord(value)) throw invalid
   const { version, revision, selected } = value
-  if (!isNonnegativeInteger(version) || version < 1 || version > 7) throw invalid
+  if (!isNonnegativeInteger(version) || version < 1 || version > 8) throw invalid
   if (version === 1 && typeof value.claimed !== 'boolean') throw invalid
   const claimedChapters = version === 1 ? Number(value.claimed) : value.claimedChapters
   const keeper = version === 1 ? null : value.keeper
@@ -289,7 +308,12 @@ function decodeGame(raw: string) {
     if (value.lastDailyRewardDate !== null && !isDateKey(value.lastDailyRewardDate)) throw invalid
     game.lastDailyRewardDate = value.lastDailyRewardDate
   }
-  return { game, migrated: version !== 7 }
+  if (version >= 8) {
+    const minigames = readMinigames(value.minigames)
+    if (!minigames) throw invalid
+    game.minigames = minigames
+  }
+  return { game, migrated: version !== 8 }
 }
 
 function serializeGame(game: Game) {

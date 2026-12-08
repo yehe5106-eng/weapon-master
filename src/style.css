@@ -39,9 +39,9 @@ h1 { font-size: clamp(26px, 2.2vw, 34px); line-height: 1.4; font-weight: 800; le
 .scene { position: relative; overflow: hidden; background: #191e23; }
 /* The in-flow photograph sizes the scene and every overlay to its full composition. */
 .forge-art { position: relative; }
-#tianzhu-reveal { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: #15191b; touch-action: manipulation; overflow: hidden; }
-#tianzhu-reveal :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; }
-#tianzhu-reveal:focus-visible { outline-offset: -2px; }
+.reveal-screen { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; background: #15191b; touch-action: manipulation; overflow: hidden; }
+.reveal-screen :is(video, canvas) { position: absolute; inset: 0; width: 100%; height: 100%; display: block; object-fit: contain; pointer-events: none; }
+.reveal-screen:focus-visible { outline-offset: -2px; }
 .forge-photo img { display: block; width: 100%; height: auto; image-rendering: auto; }
 .rank-backdrop { position: absolute; inset: 0; opacity: 0; pointer-events: none; transition: opacity 250ms ease-in-out; }
 .rank-backdrop.current.decoded { opacity: 1; }
@@ -257,6 +257,8 @@ dialog::backdrop { background: #090c12c9; }
 [data-state='可领取'] .folio-meta span { color: #f3c18b; }
 [data-state='已领取待铸'] .folio-meta span { color: #a9c5db; }
 [data-state='待解锁'] .folio-art { background-color: #21242b; }
+.folio-replay { width: min(880px,calc(100vw - 28px)); }
+.replay-stage { position: relative; aspect-ratio: 1250 / 668; background: #15191b; }
 .folio-dialog { width: min(440px,calc(100vw - 28px)); }
 .folio-detail { padding: 17px 20px 20px; }
 .folio-preview { height: 158px; }

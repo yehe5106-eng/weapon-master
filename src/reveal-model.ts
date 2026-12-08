@@ -1,5 +1,6 @@
 import { weapons, type WeaponId } from './catalog'
-import { drawWeapon, originalImage } from './weapon-art'
+import { originalImage } from './weapon-art'
+import { illustratedBladeAngle, hasWeaponAura } from './tianzhu-aura'
 
 // Level the centreline of the grip in the photographed skins before modelling.
 // The paired swallows turn together around the axis between their two hilts.
@@ -33,22 +34,16 @@ function bounds(c: HTMLCanvasElement) {
 async function skin(id: WeaponId) {
   const image=originalImage(id,'tianzhu')
   const art=surface(900,500), c=art.getContext('2d',{willReadFrequently:true})!
-  if(image) {
-    await image.decode()
-    const scale=Math.min((art.width-80)/image.naturalWidth,(art.height-100)/image.naturalHeight)
-    const w=image.naturalWidth*scale, h=image.naturalHeight*scale
-    c.translate(art.width/2,art.height/2)
-    c.rotate((gripAngles[id] ?? 0)*Math.PI/180)
-    c.drawImage(image,-w/2,-h/2,w,h)
-  } else {
-    c.save(); c.translate(280,240); c.scale(4,4)
-    drawWeapon(c,id,'tianzhu',0,1,1)
-    c.restore()
-  }
+  await image.decode()
+  const scale=Math.min((art.width-80)/image.naturalWidth,(art.height-100)/image.naturalHeight)
+  const w=image.naturalWidth*scale, h=image.naturalHeight*scale
+  c.translate(art.width/2,art.height/2)
+  c.rotate(hasWeaponAura(id) ? -illustratedBladeAngle : (gripAngles[id] ?? 0) * Math.PI / 180)
+  c.drawImage(image,-w/2,-h/2,w,h)
   const b=bounds(art), width=600, height=Math.max(1,Math.round(width*b.h/b.w))
   const texture=surface(width,height)
   texture.getContext('2d')!.drawImage(art,b.x,b.y,b.w,b.h,0,0,width,height)
-  return {texture,guard:image ? .265 : (280-b.x)/b.w}
+  return {texture,guard:.265}
 }
 
 // A closed cross-section at every longitudinal station. Each opaque run has its
