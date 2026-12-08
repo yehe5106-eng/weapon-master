@@ -1,3 +1,4 @@
+import type { WeaponForm } from './catalog'
 import { grip, line, poly, rect, type Ctx } from './sprite'
 
 function fushan(c: Ctx) {
@@ -150,7 +151,7 @@ function guanchao(c: Ctx) {
   rect(c, '#d3c49b', 0,-5, 4,13)
 }
 
-function yinghe(c: Ctx, _sway: number, time: number) {
+export function yingheBlade(c: Ctx) {
   grip(c, 31, '#367a72', '#244a51', '#a3b69a')
   poly(c, '#65a28f', -42,0, -36,-7, -30,-3, -30,4, -37,6)
   poly(c, '#1b444c', 0,-6, 16,-10, 44,-8, 75,-9, 119,-5, 102,2, 66,7, 29,10, 5,7)
@@ -159,6 +160,11 @@ function yinghe(c: Ctx, _sway: number, time: number) {
   line(c, '#6bb2a6', 27,8, 66,5)
   line(c, '#91cbb2', 67,5, 101,0)
   line(c, '#6ca99d', 10,-4, 30,-5)
+  poly(c, '#477f77', -6,-12, 0,-10, 7,-6, 5,4, -1,10, -6,13, -7,10, -2,4, -2,-3)
+  line(c, '#b5c99a', -5,-11, 3,-6, 2)
+}
+
+export function drawFireflies(c: Ctx, time: number) {
   for (let i=0; i<8; i++) {
     const phase = time * .9 + i * 2.4
     const x = 12 + i * 12 + Math.sin(phase) * 3
@@ -167,8 +173,11 @@ function yinghe(c: Ctx, _sway: number, time: number) {
     rect(c, i % 2 ? '#cef4a0' : '#aafbd3', x,y-1, 2,3)
     if (i % 3 === 0) rect(c, '#f8ffbd', x-1,y, 4,1)
   }
-  poly(c, '#477f77', -6,-12, 0,-10, 7,-6, 5,4, -1,10, -6,13, -7,10, -2,4, -2,-3)
-  line(c, '#b5c99a', -5,-11, 3,-6, 2)
+}
+
+function yinghe(c: Ctx, _sway: number, time: number) {
+  yingheBlade(c)
+  drawFireflies(c,time)
 }
 
 function jinghu(c: Ctx) {
@@ -220,7 +229,7 @@ function sangengxue(c: Ctx) {
   rect(c, '#d3dfe4', 0,-4, 3,9)
 }
 
-function wuzi(c: Ctx, _sway: number, _time: number, motion: number) {
+export function wuzi(c: Ctx, _sway: number, _time: number, motion: number, form: WeaponForm = 'base') {
   grip(c, 38, '#574e66', '#363241', '#c9b9b5')
   poly(c, '#766983', -49,0, -43,-6, -36,-7, -33,-3, -34,4, -40,7, -46,5)
   poly(c, '#d1bc98', -47,-1, -42,-5, -39,-4, -44,0)
@@ -228,7 +237,22 @@ function wuzi(c: Ctx, _sway: number, _time: number, motion: number) {
   line(c, '#e2cfac', -7,-14, -2,-7, 2)
   line(c, '#c8bad1', -6,13, 0,6, 2)
   rect(c, '#e1d4b8', 1,-4, 4,8)
-  if (motion <= 0) return
+  if (motion <= 0 && form === 'base') return
+  if (motion <= 0 && form === 'mingqi') {
+    poly(c, '#c9bfff6b', 5,-3, 17,-5, 38,-2, 49,-1, 26,3, 14,4, 5,2)
+    line(c, '#fff0bf', 5,0, 43,-1)
+    return
+  }
+  if (motion <= 0) {
+    poly(c, '#c5bdf466', 5,-4, 21,-8, 86,-5, 114,-1, 92,4, 22,8, 5,4)
+    line(c, '#d8ceffa6', 6,-4, 21,-8)
+    line(c, '#d8ceffa6', 21,-8, 86,-5)
+    line(c, '#e3d7ff9c', 86,-5, 114,-1)
+    line(c, '#bfb7f69c', 22,7, 114,-1)
+    line(c, '#ffe4a8', 6,0, 113,-1, 2)
+    return
+  }
+  if (form !== 'base') motion = 1
   c.save()
   c.translate(5,0)
   c.globalAlpha = Math.min(1,motion*1.8)

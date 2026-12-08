@@ -45,10 +45,10 @@ export function createReveal(button: HTMLButtonElement) {
   let prepared: WeaponId | undefined
   let pending: Promise<RevealModel | null> = Promise.resolve(null)
   let model: RevealModel | null = null
-  let current: {contact: () => void; finish: () => void; landed: boolean} | null = null
+  let current: {contact: () => void; finish: () => void; landed: boolean; startedAt: number} | null = null
   let lastFrame = -1
   let soundEnabled = true
-  let decodedSound: Promise<AudioBuffer> | undefined
+  const decodedSounds = new Map<string, Promise<AudioBuffer>>()
   let fallback: {audio: AudioContext; track: AudioBuffer; gain: GainNode} | undefined
   let voice: AudioBufferSourceNode | undefined
   function stopVoice() {
@@ -107,7 +107,7 @@ export function createReveal(button: HTMLButtonElement) {
   async function start(id: WeaponId, sound: boolean, audio: AudioContext | undefined, contact: () => void, finish: () => void) {
     prepare(id)
     soundEnabled = sound
-    const run = {contact, finish, landed: false}
+    const run = {contact, finish, landed: false, startedAt: performance.now()}
     current = run
     try {
       const ready = await pending
@@ -119,6 +119,7 @@ export function createReveal(button: HTMLButtonElement) {
       if (model) paintSword(ctx, model, 0)
       lastFrame = 0
       button.hidden = false
+      button.focus({preventScroll: true})
       try { await video.play() }
       catch (err) {
         if (run !== current) return
@@ -126,8 +127,13 @@ export function createReveal(button: HTMLButtonElement) {
         // Inline video may require muted autoplay even after a trusted hammer
         // gesture. The forge's already unlocked mixer can play the same soundtrack.
         if (audio && sound) {
-          decodedSound ??= fetch(stage).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b))
-          const track = await decodedSound.catch(() => { decodedSound = undefined; return null })
+          const src = video.currentSrc || video.src
+          let decoded = decodedSounds.get(src)
+          if (!decoded) {
+            decoded = fetch(src).then(r => r.arrayBuffer()).then(b => audio.decodeAudioData(b))
+            decodedSounds.set(src, decoded)
+          }
+          const track = await decoded.catch(() => { decodedSounds.delete(src); return null })
           if (run !== current) return
           if (track) {
             const gain = audio.createGain()
@@ -149,5 +155,8 @@ export function createReveal(button: HTMLButtonElement) {
     if (fallback) fallback.gain.gain.value = Number(on)
     else video.muted = !on
   }
-  return {prepare, start, tick, cancel, setSound, get active() { return !!current }}
+  return {prepare, start, tick, cancel, skip: end, setSound,
+    get active() { return !!current },
+    get startedAt() { return current?.startedAt ?? 0 },
+  }
 }

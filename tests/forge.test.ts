@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { crossesTianzhu, hit, newSword, rating } from '../src/forge.ts'
+import { weaponIds, type WeaponId } from '../src/catalog.ts'
+import { crossesTianzhu, hammerBands, hit, newSword, rating, weaponTrait, type FireChoice, type HammerId, type Sword } from '../src/forge.ts'
 
 // Check the closest representable draw below each threshold, not just a midpoint.
 function justBelow(value: number) {
@@ -81,4 +82,125 @@ test('每轮仅首次跨入天铸时显剑，满分后的零增益不重播', ()
     const gain = Math.min(155-before, rolled)
     assert.equal(crossesTianzhu({kind: rolled === 2 ? '平锤' : '天火锤', total: before+gain, gain, rolled}), expected)
   }
+})
+
+function strikeAt(sword: Sword, draw: number, id?: WeaponId, within = 0) {
+  const draws = [draw, within]
+  return hit(sword, () => draws.shift()!, id)
+}
+
+test('全部四十款兵器恰好覆盖六种剑格', () => {
+  const counts: Record<string, number> = {}
+  for (const id of weaponIds) {
+    const trait = weaponTrait(id)
+    counts[trait.name] = (counts[trait.name] ?? 0) + 1
+  }
+  assert.deepEqual(counts, { 中正: 13, 厚脊: 5, 连绵: 4, 合璧: 5, 藏锋: 4, 极境: 9 })
+})
+
+test('锻锤与剑格叠加权重，催火只保留指定的高档增量，淬定按实际权重抽签', () => {
+  function check(hammer: HammerId, id: WeaponId | undefined, fire: FireChoice | null, weights: number[]) {
+    const total = weights.reduce((sum, weight) => sum + weight, 0)
+    let before = 0
+    weights.forEach((weight, index) => {
+      if (!weight) return
+      for (const draw of [before / total, justBelow((before + weight) / total)]) {
+        const sword = newSword(hammer)
+        if (fire) {
+          strikeAt(sword, 0, id)
+          sword.armedFire = fire
+        }
+        assert.equal(strikeAt(sword, draw, id).kind, hammerBands[index].name, [hammer, id, fire, draw].join('/'))
+      }
+      before += weight
+    })
+  }
+  check('echo', undefined, null, [45,25,15,10,4,1])
+  check('heavy', undefined, null, [40,25,20,10,4,1])
+  check('thunder', undefined, null, [45,21,15,10,7,2])
+  check('heavy', 'wumen', null, [30,25,26,14,4,1])
+  check('thunder', 'bingya', null, [45,11,15,15,10,4])
+  check('heavy', 'wumen', 'surge', [0,30,36,28,12,4])
+  check('thunder', 'bingya', 'surge', [0,30,30,29,18,7])
+  check('thunder', 'bingya', 'quench', [0,11,15,15,10,4])
+
+  for (const [within, expected] of [[0,4], [justBelow(.5),4], [.5,5], [justBelow(1),5]]) {
+    assert.equal(strikeAt(newSword('heavy'), 0, undefined, within).rolled, expected)
+  }
+})
+
+test('中正、厚脊与极境只加对应锤档，触顶保留原始抽中值与加成', () => {
+  const straight = newSword()
+  assert.equal(strikeAt(straight, 0, 'qinghe').gain, 5)
+  assert.deepEqual(strikeAt(straight, .45, 'qinghe').notes, ['中正+3'])
+  assert.equal(strikeAt(straight, .7, 'qinghe').bonus, undefined)
+  const heavy = newSword()
+  assert.equal(strikeAt(heavy, .6, 'wumen').gain, 14)
+  assert.deepEqual(strikeAt(heavy, .81, 'wumen').notes, ['厚脊+3'])
+  const extreme = newSword()
+  assert.equal(strikeAt(extreme, .90, 'bingya').gain, 35)
+  assert.deepEqual(strikeAt(extreme, .99, 'bingya', justBelow(1)).notes, ['极境+4'])
+  extreme.armedFire = 'surge'
+  assert.deepEqual(strikeAt(extreme, .99, 'bingya', justBelow(1)), {
+    kind:'天火锤', rolled:60, bonus:7, notes:['催火+3','极境+4'], gain:56, total:155,
+  })
+})
+
+test('连绵比较原始抽中值，合璧分别按各锤档凑对', () => {
+  const flowing = newSword()
+  strikeAt(flowing, 0, 'xianyue')
+  flowing.armedFire = 'surge'
+  assert.deepEqual(strikeAt(flowing, 0, 'xianyue'), {
+    kind:'稳锤', rolled:6, bonus:0, notes:['过热-4','连绵+4'], gain:6, total:8,
+  })
+  assert.equal(strikeAt(flowing, .45, 'xianyue').bonus, undefined)
+  assert.equal(strikeAt(flowing, .45, 'xianyue', .4).bonus, 4)
+  assert.equal(strikeAt(flowing, .45, 'xianyue', .8).bonus, 4)
+  const pair = newSword()
+  assert.deepEqual([0, .5, 0, 0, .5, 0].map(draw => strikeAt(pair, draw, 'yangui').bonus ?? 0), [0,0,7,0,7,7])
+})
+
+test('藏锋的 40 分界、末锤候选与炉火筛选同时生效', () => {
+  for (const [within, before, low, high] of [[.4,40,2,5], [.2,35,4,5]] as const) {
+    for (const fire of [null, 'surge', 'quench'] as const) {
+      for (const [draw,index] of [[0,low], [justBelow(1),high]]) {
+        const sword = newSword()
+        for (let i = 0; i < 5; i++) strikeAt(sword, .5, 'queling', within)
+        assert.equal(sword.score, before)
+        sword.armedFire = fire
+        const last = strikeAt(sword, draw, 'queling')
+        assert.equal(last.kind, hammerBands[index].name)
+        assert.ok(last.notes?.includes(before < 40 ? '藏锋破阵' : '藏锋'))
+      }
+    }
+  }
+})
+
+test('催火三种反馈、淬定保底与炉火消耗', () => {
+  for (const [draw, label, bonus] of [[0,'过热-4',-4],[.3,'催火',0],[.6,'催火+3',3]] as const) {
+    const sword = newSword()
+    strikeAt(sword, 0)
+    sword.armedFire = 'surge'
+    const strike = strikeAt(sword, draw)
+    assert.equal(strike.bonus, bonus)
+    assert.deepEqual(strike.notes, [label])
+    assert.equal(strike.gain, strike.rolled + bonus)
+    assert.equal(sword.armedFire, null)
+    assert.ok(sword.fireUsed)
+    assert.equal(strikeAt(sword, 0).kind, '平锤')
+  }
+  for (const [draw,expected] of [[0,'重锤'], [.8,'爆锤'], [.99,'天火锤']] as const) {
+    const sword = newSword()
+    strikeAt(sword, .99)
+    sword.armedFire = 'quench'
+    const strike = strikeAt(sword, draw)
+    assert.equal(strike.kind, expected)
+    assert.equal(strike.bonus, 3)
+    assert.deepEqual(strike.notes, ['淬定+3'])
+  }
+  const legacy = newSword()
+  legacy.strikes.push({perfect:true, gain:9, total:9})
+  legacy.score = 9
+  legacy.armedFire = 'quench'
+  assert.equal(strikeAt(legacy, 0).kind, '稳锤')
 })

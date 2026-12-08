@@ -1,39 +1,61 @@
+import { createWorkshopSound } from './workshop-sound'
 import './style.css'
 import { createReveal } from './tianzhu-reveal'
 import { forgeCamera } from './forge-camera'
-import { drawBlueprint, drawForge, forgeAnchor, type ForgeImpact } from './art'
+import { drawBlueprint, drawForge, forgeAnchor, idleForgeFrame, type ForgeImpact } from './art'
 import { HammerRhythm, contactDeadline, hammerLift, timing, type HammerMotion } from './rhythm'
-import { crossesTianzhu, rating, strikeCount, tiers, type HammerKind, type LoggedStrike, type Strike } from './forge'
+import { crossesTianzhu, hammerIds, hammers, rating, strikeCount, tiers, type FireChoice, type HammerId, type LoggedStrike, type Strike } from './forge'
+import { armDailyFire, dailyComplete, dailySeed, ensureDaily, nextDailyBout, rewindDailyStrike, strikeDaily, todayKey } from './daily'
+import { createDailyDialog } from './daily-dialog'
+import { chronicleList, escapeChronicleText } from './chronicles'
+import { canCopyPoster, exportSwordPoster } from './poster'
+import { traitCard } from './trait-card'
 import { createAtlas } from './atlas'
+import { canFulfillCommission, claimBailout, fulfillCommission, needsBailout, refreshCommissions, smeltCurrentSword, smeltYield, type Commission } from './commissions'
 import { chapters, weaponDescription, weaponForm, weaponIds, weapons, type WeaponForm, type WeaponId } from './catalog'
 import { originalImage } from './weapon-art'
-import { canClaim, claimChapter, designateKeeper, exportGame, forgedCount, freshGame, importGame, isGameStorageEvent, loadGame, parseGameBackup, saveChange, stageOf, startForge, strikeGame, type Game } from './save'
+import { armFire, canClaim, claimChapter, designateKeeper, equipHammer, exportGame, forgedCount, freshGame, importGame, isGameStorageEvent, loadGame, parseGameBackup, rewindStrike, saveChange, selectWeapon, stageOf, startForge, strikeGame, type Game } from './save'
 import { icon, paintIcons } from './icons'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
 const tierMarkup = tiers.map(t => `<li style="--tier:${t.color}" data-rank="${t.name}"><div><b>${t.name}</b><small>${t.min}–${t.max}</small></div></li>`).join('')
 $('app').innerHTML = `
-<header><div class="mast"><div class="brand"><span class="mark">${icon('hammer')}</span><strong>武器大师</strong><span class="brand-en">WEAPON MASTER</span></div><div class="utilities"><button id="open-save" type="button" aria-haspopup="dialog">存档</button><button id="sound" aria-pressed="true"></button></div></div></header>
+<header><div class="mast"><div class="brand"><span class="mark">${icon('hammer')}</span><strong>武器大师</strong><span class="brand-en">WEAPON MASTER</span></div><div class="utilities"><button id="open-daily" type="button" aria-haspopup="dialog">${icon('spark')}<span>今日炉火</span></button><button id="open-save" type="button" aria-haspopup="dialog">存档</button><button id="sound" aria-pressed="true"></button></div></div></header>
 <main id="workshop" aria-label="锻造工坊">
-  <section class="rack panel" aria-labelledby="rack-title"><div class="rack-heading"><div class="rack-label"><h2 id="rack-title">${icon('sword')}剑架</h2><span id="coin-balance"></span></div><div class="rack-tools"><p id="rack-status"></p><select id="rack-chapter" aria-label="剑架章节">${chapters.map((ch,i)=>`<option value="${i}">${ch.name}</option>`).join('')}</select></div></div>
+  <section class="rack panel" aria-labelledby="rack-title"><div class="rack-heading"><div class="rack-label"><h2 id="rack-title">${icon('sword')}剑架</h2><span id="coin-balance"></span><span id="ember-balance" title="低阶成品回炉可积攒余烬，满 3 点自动凝成 1 铸币"></span></div><div class="rack-tools"><p id="rack-status"></p><select id="rack-chapter" aria-label="剑架章节">${chapters.map((ch,i)=>`<option value="${i}">${ch.name}</option>`).join('')}</select></div></div>
     <div class="rack-grid">${weaponIds.map(id => `<button class="rack-item" data-weapon="${id}" aria-label="${weapons[id].name}"><canvas id="rack-${id}" width="208" height="102" aria-hidden="true"></canvas><span>${weapons[id].name}</span></button>`).join('')}</div>
+    <div class="hammer-armory" role="group" aria-labelledby="armory-title"><h2 id="armory-title">${icon('hammer')}铁铺锻锤</h2>
+      <div class="hammer-options">${hammerIds.map(id => `<button type="button" data-hammer="${id}"><strong>${hammers[id].name}</strong><span class="hammer-status"></span><small>${hammers[id].description}</small></button>`).join('')}</div>
+    </div>
   </section>
   <button class="milestone" id="milestone" hidden></button>
+  <section id="daily-banner" hidden aria-labelledby="daily-banner-title">
+    <div><h2 id="daily-banner-title">${icon('spark')}今日炉火试炼中<span id="daily-seed"></span></h2><p id="daily-hammer"></p></div>
+    <ol id="daily-progress" aria-label="三炉试炼进度"></ol><button id="leave-daily" class="outline-button">暂离返回工坊</button>
+  </section>
   <div class="workbench">
     <section class="station panel" aria-label="锻造台">
       <div class="scene-slot" id="scene-slot"><div class="scene" id="scene">
         <div class="forge-art">
           ${['background', 'mingqi', 'tianzhu'].map((name, i) => `<div class="forge-photo ${i ? 'rank-backdrop' : ''}" ${i ? `data-rank="${i === 1 ? '名器 绝锋 神兵' : '天铸'}"` : ''}>
-            <img src="${new URL(`./assets/forge-${name}.png`, import.meta.url).href}" alt="" width="1710" height="920" draggable="false">
+            <img src="${new URL(`./assets/forge-${name}.webp`, import.meta.url).href}" alt="" width="1710" height="920" draggable="false">
             <img class="clean-plate" src="${new URL(`./assets/forge-clear-${name}.webp`, import.meta.url).href}" alt="" width="1710" height="920" draggable="false">
           </div>`).join('')}
-          <canvas id="forge" tabindex="-1" aria-keyshortcuts="Space Escape" aria-label="山间铁铺中的青禾、铁砧与锻锤"></canvas><div id="impact" aria-hidden="true"></div>
+          <canvas id="forge" tabindex="-1" aria-keyshortcuts="Space Escape 1 2 R" aria-label="山间铁铺中的青禾、铁砧与锻锤"></canvas><div id="impact" aria-hidden="true"></div>
         </div>
         <span class="place">${icon('pin')}山间铁铺</span><button id="expand" class="expand" aria-label="框内全景预览" title="框内全景预览">${icon('expand')}</button>
         <button type="button" id="tianzhu-reveal" aria-label="天铸显剑，轻点跳过" hidden><video preload="auto" playsinline disablepictureinpicture aria-hidden="true"></video><canvas width="1250" height="668" aria-hidden="true"></canvas></button>
       </div></div>
-      <div class="controls"><div class="stamp-heading"><h2>${icon('hammer')}<span id="forge-mode">六锤定器</span></h2><small id="stamp-count"></small></div>
+      <div class="controls"><div class="stamp-heading"><h2>${icon('hammer')}<span id="forge-mode">六锤定器</span></h2><span id="hammer-badge"></span><small id="stamp-count"></small></div>
       <ol class="hammer-stamps" id="stamps" aria-label="按落锤顺序排列的锤印"></ol>
+      <section id="forge-tactics" aria-labelledby="tactics-title" hidden>
+        <div class="tactics-heading"><h2 id="tactics-title">${icon('spark')}炉火择机</h2><span id="fire-status"></span></div>
+        <div class="tactic-options">
+          <button type="button" data-fire="surge" aria-keyshortcuts="1"><strong>[1] 鼓风催火</strong><small>剔除平锤，提高爆锤以上几率<br>爆锤以上 +3，稳锤过热 −4</small></button>
+          <button type="button" data-fire="quench" aria-keyshortcuts="2"><strong>[2] 寒泉淬定</strong><small>剔除平锤，依前锤抬高保底<br>最高保底重锤，稳固 +3</small></button>
+          <button type="button" id="rewind-strike" aria-keyshortcuts="R" hidden><strong>[R] 回风重敲 <span id="rewind-count"></span></strong><small id="rewind-detail"></small></button>
+        </div>
+      </section>
       <button class="primary" id="action"></button></div>
     </section>
     <aside class="dossier panel">
@@ -43,17 +65,24 @@ $('app').innerHTML = `
       </div>
       <div class="dossier-inner"><div class="blueprint"><i></i><i></i><i></i><i></i><canvas id="blueprint" width="400" height="200" aria-label="青禾剑全貌"></canvas></div>
       <div class="sword-name"><h3 id="weapon-name"></h3><span id="weapon-kind"></span></div><p class="description" id="weapon-detail"></p>
+      <div class="trait-card" id="weapon-trait"></div>
       <dl><div><dt>累计武力</dt><dd class="power" id="power">0</dd></div><div><dt>当前评级</dt><dd id="rank">未评级</dd></div><div><dt>已打锤数</dt><dd id="count">0 <small>锤</small></dd></div></dl>
       <div class="collection" id="collection" hidden><div class="collection-title"><h2>${icon('book')}铸造档案</h2><small id="times"></small></div><button id="best"></button><button id="recent"></button></div>
-      <section class="journal"><h2>${icon('list')}逐锤记录</h2><div id="history"></div></section></div>
+      <section class="journal"><h2>${icon('list')}逐锤记录</h2><div id="history"></div></section><section id="chronicles" hidden></section></div>
     </aside>
   </div>
+  <section class="commissions panel" id="commissions" aria-labelledby="commissions-title" hidden>
+    <div class="commissions-heading"><h2 id="commissions-title">${icon('book')}江湖求剑帖</h2><p>按帖铸剑，或以本次成品应帖。交割可获铸币，剑谱最高纪录永久保留。</p>
+      <button class="outline-button" id="refresh-commissions">重张求剑帖 · 1 铸币</button></div>
+    <div class="commission-grid" id="commission-list"></div>
+  </section>
   <section class="ranks panel"><div class="rank-header"><h2>评级图谱</h2><span>按累计武力定阶</span></div><ol>${tierMarkup}</ol></section>
 </main>
 <main id="atlas" hidden aria-label="四十锋剑谱"></main>
 <p id="save-error" role="alert" hidden></p>
 <div role="status" aria-live="polite" class="sr" id="announce"></div>
 <dialog id="result" aria-labelledby="result-title"><div class="modal-top"><h2 id="result-title">${icon('spark')}铸造完成</h2><button class="close" aria-label="关闭成品卡">×</button></div><div id="card"></div></dialog>
+<dialog id="daily-dialog" aria-labelledby="daily-title"></dialog>
 <dialog id="save-dialog" aria-labelledby="save-title"><div class="modal-top"><h2 id="save-title">存档管理</h2><button class="close" id="close-save" type="button" aria-label="关闭存档管理" autofocus>×</button></div>
   <div class="save-body"><p>导出 JSON 备份，再到新网址或另一台设备上导入。</p>
     <p class="save-current"><strong>当前网址的存档</strong><span id="save-current-progress"></span></p>
@@ -69,19 +98,38 @@ $('app').innerHTML = `
 
 let game = freshGame()
 let busy = false
+let dailyMode = false
+
+function bench(saved = game) {
+  const daily = dailyMode ? saved.daily : null
+  const bout = daily?.bouts[daily.activeBout]
+  const selected = bout?.weaponId ?? saved.selected
+  const current = bout?.sword ?? saved.current
+  return {
+    selected, current, equippedHammer: daily?.hammer ?? saved.equippedHammer,
+    formScore: current?.score ?? saved.records[selected]?.best.score ?? 0,
+    stage: bout ? (bout.sword.strikes.length === bout.sword.cap ? 'finished' : 'forging') : stageOf(saved),
+  } as const
+}
 type Swing = HammerMotion & { before: Game; strike?: Strike; final: boolean; resultNotBefore?: number }
 let swing: Swing | null = null
 const impacts: ForgeImpact[] = []
 const rhythm = new HammerRhythm()
+const soundKey = 'weapon-master.sound.v1'
 let soundOn = true
-let audio: AudioContext | undefined
+try { soundOn = localStorage.getItem(soundKey) !== 'false' } catch { /* Sound defaults to on without storage. */ }
+const sound = createWorkshopSound()
 const mainCanvas = $<HTMLCanvasElement>('forge')
 const ctx = mainCanvas.getContext('2d')!
 let forgeSize = mainCanvas.getBoundingClientRect()
 new ResizeObserver(([entry]) => { forgeSize = entry.contentRect }).observe(mainCanvas)
 const action = $<HTMLButtonElement>('action')
 const newForgeLabel = '上砧 · 1 铸币'
+const bailoutLabel = '山客赠炭 · 领取炉火补贴 (+3 铸币)'
+let settlementNote = ''
 const result = $<HTMLDialogElement>('result')
+const dailyDialog = $<HTMLDialogElement>('daily-dialog')
+const dailyOverview = createDailyDialog(dailyDialog, () => void enterTrial())
 const saveDialog = $<HTMLDialogElement>('save-dialog')
 const openSave = $<HTMLButtonElement>('open-save')
 const scene = $('scene')
@@ -91,30 +139,8 @@ const camera = forgeCamera(scene, () => {
   action.focus({ preventScroll: true })
 })
 function announce(message: string) { $('announce').textContent = message }
-function primeAudio() {
-  if (!soundOn) return
-  try { audio ??= new AudioContext(); if (audio.state === 'suspended') void audio.resume().catch(() => {}) } catch { /* Audio is optional. */ }
-}
-const tones: Record<HammerKind, { notes: number[]; decay: number }> = {
-  平锤: { notes: [310, 730, 1140], decay: .10 },
-  稳锤: { notes: [345, 820, 1280], decay: .13 },
-  重锤: { notes: [205, 610, 1020], decay: .17 },
-  爆锤: { notes: [150, 540, 1520, 2210], decay: .23 },
-  惊雷锤: { notes: [260, 1540, 2870, 3620], decay: .30 },
-  天火锤: { notes: [490, 980, 1470, 2450], decay: .42 },
-}
-function clang(kind: HammerKind) {
-  if (!audio || !soundOn || audio.state === 'closed') return
-  const at = audio.currentTime, tone = tones[kind]
-  tone.notes.forEach((hz, i) => {
-    const osc = audio!.createOscillator(), env = audio!.createGain()
-    osc.type = i === 0 ? 'triangle' : 'sine'; osc.frequency.setValueAtTime(hz, at)
-    const end = at + tone.decay + i * .015
-    env.gain.setValueAtTime(.095 / (i + 1), at); env.gain.exponentialRampToValueAtTime(.0001, end)
-    osc.connect(env).connect(audio!.destination); osc.start(at); osc.stop(end)
-  })
-}
 function refreshSound() {
+  sound.setEnabled(soundOn)
   reveal.setSound(soundOn)
   $('sound').innerHTML = `${icon(soundOn ? 'sound' : 'mute')}<span>${soundOn ? '声音开启' : '声音关闭'}</span>`
   $('sound').setAttribute('aria-label', soundOn ? '关闭声音' : '开启声音'); $('sound').setAttribute('aria-pressed', String(soundOn)); paintIcons($('sound'))
@@ -128,12 +154,17 @@ function blueprint(id: string, weapon: WeaponId, form: WeaponForm) {
 function strikeName(s: LoggedStrike) {
   return 'kind' in s ? s.kind : s.perfect ? '旧制完美锤' : '旧制普通锤'
 }
-function capNote(s: LoggedStrike) {
-  return 'rolled' in s && s.rolled !== s.gain ? `抽中 +${s.rolled}` : ''
+function strikeNotes(s: LoggedStrike) {
+  if (!('rolled' in s)) return []
+  const notes = [...(s.notes ?? [])]
+  if (!notes.length && s.bonus) notes.push(`加成${s.bonus > 0 ? '+' : ''}${s.bonus}`)
+  if (s.gain < Math.max(1, s.rolled + (s.bonus ?? 0))) notes.push('封顶')
+  return notes
 }
 function logRow(s: LoggedStrike, i: number) {
-  const note = capNote(s)
-  return `<div class="log-row" data-kind="${strikeName(s)}"><span class="index">${String(i + 1).padStart(2, '0')}</span><span class="hit-name">${strikeName(s)}${note ? `<em>${note}</em>` : ''}</span><b>${note ? '实计 ' : ''}+${s.gain}</b><small>${s.total} 武力</small></div>`
+  const notes = strikeNotes(s)
+  const detail = notes.length && 'rolled' in s ? [`抽中+${s.rolled}`, ...notes].join(' · ') : ''
+  return `<div class="log-row" data-kind="${strikeName(s)}"><span class="index">${String(i + 1).padStart(2, '0')}</span><span class="hit-name">${strikeName(s)}${detail ? `<em>${detail}</em>` : ''}</span><b>+${s.gain}</b><small>${s.total} 武力</small></div>`
 }
 function paintStamps(sword: Game['current']) {
   const count = sword?.cap ?? strikeCount, hits = sword?.strikes ?? []
@@ -142,10 +173,17 @@ function paintStamps(sword: Game['current']) {
   $('stamp-count').textContent = `${hits.length} / ${count} 锤`
   $('stamps').innerHTML = Array.from({ length: count }, (_, i) => {
     const hit = hits[i]
+    if (i === hits.length && sword?.armedFire) {
+      const surge = sword.armedFire === 'surge'
+      return `<li data-armed="${sword.armedFire}"><strong>${surge ? '待催火' : '待淬定'}</strong><small>第${i+1}锤 · ${surge ? '鼓风' : '寒泉'}</small></li>`
+    }
     if (!hit) return `<li aria-label="第${i+1}锤待落">${icon('hammer')}<small>第${i+1}锤</small></li>`
     const name = strikeName(hit)
-    const summary = `第${i+1}锤 · ${name} · ${capNote(hit)} 实计 +${hit.gain}`
-    return `<li class="stamped" data-kind="${name}" aria-label="${summary}" title="${summary}"><b>+${hit.gain}</b><small>${name.replace('旧制','')}</small></li>`
+    const notes = strikeNotes(hit)
+    const summary = [`第${i+1}锤`, name, ...notes, `实计 +${hit.gain}`].join(' · ')
+    const caption = [name.replace('旧制',''), ...notes.map(note => note.replace(/[+-]\d+$/, ''))]
+      .map((tag, index) => `<span class="strike-tag">${index ? '·' : ''}${tag}</span>`).join('<wbr>')
+    return `<li class="stamped" data-kind="${name}" aria-label="${summary}" title="${summary}"><b>+${hit.gain}</b><small>${caption}</small></li>`
   }).join('')
   paintIcons($('stamps'))
 }
@@ -163,7 +201,7 @@ const atlas = createAtlas(atlasHost, {
 })
 function chapterOf(id: WeaponId) { return chapters.findIndex(ch => ch.ids.includes(id)) }
 function openAtlas() {
-  if (swing || busy || camera.phase === 'leaving') return
+  if (dailyMode || swing || busy || camera.phase === 'leaving') return
   if (result.open) result.close()
   rhythm.cancelBuffer(); camera.reset()
   $('workshop').hidden = true
@@ -178,7 +216,7 @@ async function claimBatch(index: number) {
   const ok = await change(draft => {
     if (!claimChapter(draft,index)) return false
     if (stageOf(draft) !== 'forging') {
-      draft.selected = chapters[index].ids[0]; draft.current = null
+      selectWeapon(draft, chapters[index].ids[0])
     }
     return true
   })
@@ -189,10 +227,10 @@ async function claimBatch(index: number) {
   return ok
 }
 async function equipWeapon(id: WeaponId) {
-  if (swing || camera.phase === 'leaving' || chapterOf(id) >= game.claimedChapters) return
+  if (dailyMode || swing || camera.phase === 'leaving' || chapterOf(id) >= game.claimedChapters) return
   if (game.selected !== id) {
     if (stageOf(game) === 'forging') return
-    if (!await change(draft => { draft.selected = id; draft.current = null })) return
+    if (!await change(draft => selectWeapon(draft, id))) return
     resetFeedback()
   }
   rackPage = chapterOf(id)
@@ -208,6 +246,35 @@ function milestone(game: Game) {
   return ''
 }
 const rack = Array.from(document.querySelectorAll<HTMLButtonElement>('.rack-item'))
+const hammerButtons = document.querySelectorAll<HTMLButtonElement>('.hammer-options button')
+const fireButtons = document.querySelectorAll<HTMLButtonElement>('#forge-tactics [data-fire]')
+const rewindButton = $<HTMLButtonElement>('rewind-strike')
+function refreshArmory(shown: Game, locked: boolean) {
+  for (const button of hammerButtons) {
+    const id = button.dataset.hammer as HammerId
+    const owned = shown.unlockedHammers.includes(id), equipped = shown.equippedHammer === id
+    button.dataset.owned = String(owned)
+    button.setAttribute('aria-pressed', String(equipped))
+    button.disabled = locked || equipped || (!owned && shown.coins < hammers[id].price)
+    button.querySelector('.hammer-status')!.textContent = equipped ? '装备中' : owned ? (locked ? '已解锁' : '已解锁 · 点击装备') : `${hammers[id].price} 铸币解锁`
+  }
+}
+function refreshTactics(shown: ReturnType<typeof bench>) {
+  const sword = shown.current
+  $('forge-tactics').hidden = shown.stage !== 'forging'
+  if (!sword || $('forge-tactics').hidden) return
+  const hits = sword.strikes.length
+  const locked = !hits || !!swing || camera.phase === 'leaving'
+  $('fire-status').textContent = sword.fireUsed ? '本炉炉火已施展' : hits ? '每炉限用 1 次，落锤前可切换或取消' : '首锤落定后可择机'
+  for (const button of fireButtons) {
+    button.setAttribute('aria-pressed', String(button.dataset.fire === sword.armedFire))
+    button.disabled = locked || sword.fireUsed
+  }
+  rewindButton.hidden = sword.hammer !== 'echo'
+  rewindButton.disabled = locked || sword.rewindUsed
+  $('rewind-count').textContent = sword.rewindUsed ? '(0/1)' : '(1/1)'
+  $('rewind-detail').textContent = sword.rewindUsed ? '本炉已重敲' : hits ? `撤销第 ${hits} 锤重打（末锤定器不可撤）` : '首锤落定后可重敲'
+}
 const rankElements = document.querySelectorAll<HTMLElement>('[data-rank]')
 const backdropReady = new Map<HTMLElement, Promise<boolean>>()
 for (const layer of document.querySelectorAll<HTMLElement>('.rank-backdrop')) {
@@ -217,14 +284,18 @@ for (const layer of document.querySelectorAll<HTMLElement>('.rank-backdrop')) {
   }, () => false))
 }
 let forgeForm: WeaponForm = 'base'
-function refreshScore(id: WeaponId, sword: Game['current']) {
+let lastChronicleList = ''
+function refreshScore(shown: ReturnType<typeof bench>) {
+  const id = shown.selected, sword = shown.current
   const score = sword?.score ?? 0, strikes = sword?.strikes ?? [], rank = rating(score)
-  forgeForm = weaponForm(id, score)
+  forgeForm = weaponForm(id, shown.formScore)
   blueprint('blueprint', id, forgeForm)
-  blueprint('rack-' + id, id, forgeForm)
   $('weapon-detail').textContent = weaponDescription(id, forgeForm)
-  $('rack-' + id).parentElement!.title = weaponDescription(id, forgeForm)
+  $('weapon-trait').innerHTML = traitCard(id)
+  const activeHammer = shown.stage === 'forging' && sword ? sword.hammer : shown.equippedHammer
+  $('hammer-badge').textContent = `当前：${hammers[activeHammer].name}`
   paintStamps(sword)
+  refreshTactics(shown)
   $('power').textContent = String(score); $('rank').textContent = rank
   $('rank').style.color = tiers.find(t => t.name === rank)?.color ?? ''
   $('count').innerHTML = `${strikes.length} <small>锤</small>`
@@ -239,17 +310,38 @@ function refreshScore(id: WeaponId, sword: Game['current']) {
 }
 function refresh() {
   const shown = swing && swing.landedAt === null ? swing.before : game
-  const stage = stageOf(shown)
+  const view = bench(shown), stage = view.stage
   const settling = !!swing || camera.phase === 'leaving'
-  const id = shown.selected, weapon = weapons[id], entry = shown.records[id]
+  const id = view.selected, weapon = weapons[id], entry = shown.records[id]
   $('weapon-name').textContent = weapon.name
   $('weapon-kind').textContent = weapon.kind
   $('blueprint').setAttribute('aria-label', weapon.name + '全貌')
   mainCanvas.setAttribute('aria-label', '铁砧上的' + weapon.name + '与锻锤')
-  originalImage(id, 'mingqi')
-  originalImage(id, 'tianzhu')
   $('open-atlas').toggleAttribute('disabled', settling)
   openSave.disabled = settling
+  const daily = shown.daily
+  const trialComplete = daily && daily.dateKey === todayKey() && dailyComplete(daily)
+  $('open-daily').querySelector('span')!.textContent = trialComplete ? '今日炉火 · 已成' : '今日炉火'
+  $<HTMLButtonElement>('open-daily').disabled = settling
+  $('workshop').toggleAttribute('data-daily', dailyMode)
+  $('daily-banner').hidden = !dailyMode
+  refreshScore(view)
+  if (dailyMode && daily) {
+    $('daily-seed').textContent = `${daily.dateKey}（炉种 #${dailySeed(daily.dateKey)}）`
+    $('daily-hammer').textContent = `配发${hammers[daily.hammer].name} · 三炉免费试炼，首通赏金计入工坊。`
+    $('daily-progress').innerHTML = daily.bouts.map((b, i) => {
+      const complete = b.sword.strikes.length === b.sword.cap
+      const label = complete ? b.sword.score + ' 武力' : i === daily.activeBout ? '锻造中' : '待铸'
+      return `<li ${i === daily.activeBout ? 'aria-current="step"' : ''} data-complete="${complete}">${i+1} ${weapons[b.weaponId].name}<small>${label}</small></li>`
+    }).join('')
+    $<HTMLButtonElement>('leave-daily').disabled = settling
+    action.classList.remove('bailout')
+    const label = stage === 'finished' ? (daily.activeBout === 2 ? '查看试炼战绩' : `进入第 ${daily.activeBout + 2} 炉`) :
+      camera.phase === 'wide' ? '进入试炼铁砧 · 继续挥锤' : `暂离锻造（点击铁砧或按空格挥出第 ${view.current!.strikes.length + 1} 锤）`
+    action.textContent = settling && stage === 'finished' ? '收锤中' : label
+    action.disabled = camera.phase === 'leaving' || (!!swing && stage === 'finished')
+    return
+  }
   $('total-progress').textContent = `${forgedCount(shown)}/${weaponIds.length}`
   $('keeper-title').hidden = !shown.keeper
   $('keeper-title').textContent = shown.keeper ? `四十锋主 · ${weapons[shown.keeper].name}` : ''
@@ -261,6 +353,8 @@ function refresh() {
   }
   rackSelect.value = String(rackPage)
   $('coin-balance').textContent = `铸币 ${shown.coins}`
+  $('ember-balance').textContent = `炉火余烬 ${shown.embers}/3`
+  refreshArmory(shown, stage === 'forging' || settling)
   rackSelect.disabled = shown.claimedChapters < 2 || stage === 'forging' || settling
   $('rack-status').textContent = !shown.claimedChapters ? '十款剑胚待领取' :
     stage === 'forging' || swing ? `${weapon.name}锻造中 · 收锤后可换剑` :
@@ -271,13 +365,20 @@ function refresh() {
     button.setAttribute('aria-pressed', String(id === key && shown.claimedChapters > 0))
     button.disabled = chapterOf(key) >= shown.claimedChapters || stage === 'forging' || settling
     button.classList.toggle('forged', !!shown.records[key])
-    if (key !== id && !button.hidden) {
+    if (!button.hidden) {
       const form = weaponForm(key, shown.records[key]?.best.score ?? 0)
       blueprint('rack-' + key, key, form)
       button.title = weaponDescription(key, form)
     }
   }
-  refreshScore(id, shown.current)
+  const stories = shown.chronicles[id]
+  const shelf = $('chronicles')
+  const list = chronicleList(stories, id)
+  if (lastChronicleList !== list) {
+    shelf.innerHTML = list
+    lastChronicleList = list
+  }
+  shelf.hidden = !stories?.length
   $('collection').hidden = !entry
   if (entry) {
     $('times').textContent = `已铸 ${entry.count} 次`
@@ -285,11 +386,112 @@ function refresh() {
     $('recent').innerHTML = `<span>最近成品</span><b>${entry.last.score} 武力 · ${rating(entry.last.score)}</b>`
     $<HTMLButtonElement>('best').disabled = $<HTMLButtonElement>('recent').disabled = settling
   }
-  const labels = { waiting: '领取十款剑胚', claimed: newForgeLabel, forging: camera.phase === 'wide' ? '继续打剑' : '暂离锻造', finished: '查看本次成品' }
+  const labels = { waiting: '领取十款剑胚', claimed: newForgeLabel, forging: camera.phase === 'wide' ? '继续打剑' : `暂离锻造（点击铁砧或按空格挥出第 ${(shown.current?.strikes.length ?? 0) + 1} 锤）`, finished: '查看本次成品' }
   const image = { waiting: 'box', claimed: 'anvil', forging: 'hammer', finished: 'sword' }
-  action.innerHTML = `${icon(image[stage])}${swing && stage === 'finished' ? '收锤中' : labels[stage]}`
+  const bailout = showBailout(shown)
+  action.classList.toggle('bailout', bailout)
+  action.innerHTML = bailout ? bailoutLabel : `${icon(image[stage])}${swing && stage === 'finished' ? '收锤中' : labels[stage]}`
   action.disabled = camera.phase === 'leaving' || (!!swing && stage === 'finished')
+  renderCommissions(shown, settling)
   paintIcons(action); atlas.refresh()
+}
+function showBailout(shown: Game) {
+  return (!shown.current || shown.currentSettled) && needsBailout(shown)
+}
+function commissionDetails(commission: Commission) {
+  if (commission.slot !== 2) {
+    const title = commission.slot === 0 ? `求任意【${commission.kinds.join(' / ')}】` : `指名求铸【${weapons[commission.weaponId].name}】一柄`
+    return { title, condition: `武力 ≥ ${commission.minScore}（${rating(commission.minScore)}及以上）` }
+  }
+  switch (commission.condition) {
+    case 'hammer_high': return { title: '求得惊雷或天火之剑', condition: '六锤中至少一记惊雷锤或天火锤' }
+    case 'hammer_burst': return { title: '求双爆锤印之剑', condition: '至少两锤实得 ≥19 武力或达到爆锤档及以上' }
+    case 'score_juefeng': return { title: '求绝锋及以上之剑', condition: '任意剑款，最终武力 ≥ 90' }
+  }
+}
+function commissionTarget(shown: Game, commission: Commission) {
+  if (commission.slot === 1) return commission.weaponId
+  if (commission.slot === 0) {
+    if (commission.kinds.includes(weapons[shown.selected].kind)) return shown.selected
+    return chapters.slice(0, shown.claimedChapters).flatMap(chapter => chapter.ids)
+      .find(id => commission.kinds.includes(weapons[id].kind))
+  }
+}
+const commissionTags = ['军械常备 · 易成', '名门指名', '奇侠悬赏']
+function renderCommissions(shown: Game, settling: boolean) {
+  $('commissions').hidden = shown.claimedChapters === 0
+  if (!shown.claimedChapters) return
+  const locked = settling || stageOf(shown) === 'forging'
+  $<HTMLButtonElement>('refresh-commissions').disabled = locked || shown.coins < 1
+  const list = $('commission-list')
+  list.innerHTML = shown.commissions.map(commission => {
+    const matches = canFulfillCommission(shown, commission)
+    const target = commissionTarget(shown, commission)
+    const canEquip = !locked && !!target && target !== shown.selected
+    const label = matches ? `以当前${weapons[shown.selected].name}(${shown.current!.score})应帖 · 领 +${commission.reward} 铸币`
+      : target && canEquip ? `选剑应帖 · 切换至${weapons[target].name}`
+      : !locked && target === shown.selected ? '已选此剑 · 待上砧铸造' : '待铸成合帖之器'
+    const {title, condition} = commissionDetails(commission)
+    return `<article class="commission-card ${matches ? 'matched' : ''}" data-slot="${commission.slot}">
+      <div class="commission-meta"><span>${commission.client}</span><small>${commissionTags[commission.slot]}</small><b>+${commission.reward} 铸币</b></div>
+      <h3>${title}</h3><p>${condition}</p>
+      <button class="${matches ? 'primary' : 'outline-button'}" ${locked || (!matches && !canEquip) ? 'disabled' : ''}>${label}</button></article>`
+  }).join('')
+  list.querySelectorAll('button').forEach((button, index) => {
+    const commission = shown.commissions[index]
+    button.onclick = async () => {
+      if (canFulfillCommission(shown, commission)) {
+        await settleSword(commission)
+      } else {
+        const id = commissionTarget(shown, commission)
+        if (!id) return
+        await equipWeapon(id)
+        if (game.selected === id) { action.focus({preventScroll: true}); action.scrollIntoView({block: 'center'}) }
+      }
+    }
+  })
+}
+$('refresh-commissions').onclick = async () => {
+  if (await change(refreshCommissions)) {
+    refresh()
+    announce('已重张三张求剑帖，消耗 1 铸币')
+  }
+}
+async function collectBailout() {
+  sound.prime()
+  if (!await change(claimBailout)) return
+  sound.play('coins')
+  refresh()
+  if (result.open) { showResult('last'); $('again')?.focus({preventScroll: true}) }
+  announce(`已领取炉火补贴，铸币 ${game.coins}`)
+}
+async function settleSword(commission?: Commission) {
+  if (commission) sound.prime()
+  if (!await change(draft => commission ? fulfillCommission(draft, commission.id) : smeltCurrentSword(draft))) return
+  if (commission) sound.play('coins')
+  settlementNote = commission ? `已应帖交割 (+${commission.reward} 铸币)` : '已回炉化铁'
+  refresh()
+  if (result.open || commission) { showResult('last'); $('again')?.focus({preventScroll: true}) }
+  if (game.lastChronicle) {
+    announce(`${settlementNote}，收到一封「飞鸽剑闻」并记入《兵器档案》：${game.lastChronicle.text}`)
+    return
+  }
+  announce(`本次成品${settlementNote}，铸币 ${game.coins}，余烬 ${game.embers}/3`)
+}
+function settlementMarkup() {
+  const letter = game.lastChronicle
+  if (game.currentSettled && letter?.weaponId === game.selected) {
+    return `<div class="chronicle-receipt"><strong>◆ ${settlementNote || '已应帖交割'} · 收到一封「飞鸽剑闻」并记入《兵器档案》</strong><p>「${escapeChronicleText(letter.text)}」</p><small>铸币余额 ${game.coins}</small></div>`
+  }
+  if (game.currentSettled) return `<p class="settlement-receipt">✓ 本次成品${settlementNote || '已结算'}<strong>铸币 ${game.coins}</strong></p>`
+  const score = game.current!.score
+  const payout = smeltYield(score, game.embers)
+  const matches = game.commissions.filter(commission => canFulfillCommission(game, commission))
+  const smeltLabel = payout.embers === 0 ? `直接回炉销铁（${rating(score)}折算） · +${payout.coins} 铸币`
+    : `回炉化铁 · +${payout.embers} 余烬（${payout.coins ? `当前 ${game.embers}/3 → 凝成 +${payout.coins} 铸币！` : `累计 ${payout.remainingEmbers}/3`}）`
+  return `<section class="settlement" aria-labelledby="settlement-title"><h4 id="settlement-title">本次成品去向 <small>（择一结算，剑谱最高纪录永久保留）</small></h4>
+    ${matches.map(c => `<button class="primary" data-settle-slot="${c.slot}">应帖交割：${c.client}【${c.slot === 2 ? commissionDetails(c).title : `${weapons[game.selected].name} · ${rating(c.minScore)}`}】 · +${c.reward} 铸币</button>`).join('')}
+    <button class="${matches.length ? 'outline-button' : 'primary'}" id="smelt">${smeltLabel}</button></section>`
 }
 function showResult(kind: 'last' | 'best', id = game.selected) {
   const inAtlas = !atlasHost.hidden
@@ -300,15 +502,45 @@ function showResult(kind: 'last' | 'best', id = game.selected) {
   }
   const weapon = weapons[id], item = entry[kind], rank = rating(item.score)
   const records = item.strikes, last = records[records.length - 1], before = rating(item.score - last.gain)
-  const title = kind === 'best' ? '最佳纪录' : '本次成品'
+  const currentResult = kind === 'last' && id === game.selected && stageOf(game) === 'finished'
+  const title = kind === 'best' ? '最佳纪录' : currentResult ? '铸造完成' : '最近成品'
+  const bounty = currentResult ? game.lastMilestoneBounty : null
+  const bailout = currentResult && showBailout(game)
+  const canReforge = game.coins > 0 || (currentResult && !game.currentSettled && smeltYield(item.score, game.embers).coins > 0)
   $('result-title').innerHTML = `${icon(kind === 'best' ? 'book' : 'spark')}${title}`
-  $('card').innerHTML = `<div class="result-art blueprint"><canvas id="finished-art" width="500" height="190" aria-label="成品${weapon.name}"></canvas></div><div class="result-body"><div class="result-name"><div><p>成品 · ${weapon.kind}</p><h3>${weapon.name} <span style="color:${tiers.find(t => t.name === rank)?.color}">${rank}</span></h3></div><div><p>最终武力</p><strong>${item.score}</strong></div></div><p class="promotion">${before !== rank ? `末锤升阶　${before} → <b>${rank}</b>` : `末锤定阶　<b>${rank}</b>`}<span>本锤 +${last.gain}</span></p><h4>逐锤记录 <small>${records.length} 锤</small></h4><div class="result-log">${records.map(logRow).join('')}</div><p class="best-line">此款最高 <b>${entry.best.score} 武力 · ${rating(entry.best.score)}</b></p>
-  ${stageOf(game) === 'forging' ? '' : `<button class="primary" id="again">${icon('hammer')}${newForgeLabel}</button>`}
-  ${!inAtlas && milestone(game) ? `<button class="milestone" id="result-next">${milestone(game)}</button>` : ''}
+  $('card').innerHTML = `<div class="result-art blueprint"><i></i><i></i><i></i><i></i><canvas id="finished-art" width="500" height="190" aria-label="成品${weapon.name}"></canvas></div><div class="result-body"><div class="result-name"><div><p>成品 · ${weapon.kind}</p><h3>${weapon.name} <span style="color:${tiers.find(t => t.name === rank)?.color}">${rank}</span></h3></div><div><p>最终武力</p><strong>${item.score}</strong></div></div><p class="promotion">${before !== rank ? `末锤升阶　${before} → <b>${rank}</b>` : `末锤定阶　<b>${rank}</b>`}<span>本锤 +${last.gain}</span></p>
+  ${bounty ? `<div class="bounty-banner">${icon('spark')}<span>剑谱赏金已入账：${bounty.labels.join(' / ')}</span><strong>+${bounty.coins} 铸币</strong></div>` : ''}
+  <h4>逐锤记录 <small>${records.length} 锤</small></h4><div class="result-log">${records.map(logRow).join('')}</div>${currentResult ? settlementMarkup() : `<p class="best-line">此款最高 <b>${entry.best.score} 武力 · ${rating(entry.best.score)}</b></p>`}
+  <div class="poster-tools"><button class="outline-button" data-poster="download">拓印剑帖 · 下载高清长图 PNG</button>
+    ${canCopyPoster() ? '<button class="outline-button" data-poster="clipboard">复制剑帖图片</button>' : ''}</div><p class="poster-status" role="status"></p>
+  ${currentResult ? `<button class="primary${bailout ? ' bailout' : ''}" id="again" ${canReforge || bailout ? '' : 'disabled'}>${bailout ? bailoutLabel : '上砧再铸 · 1 铸币'}</button>` : ''}
+  ${currentResult && !inAtlas && milestone(game) ? `<button class="milestone" id="result-next">${milestone(game)}</button>` : ''}
   <button class="back-to-forge" id="back">${inAtlas ? '返回剑谱' : stageOf(game) === 'forging' ? '继续打剑' : '返回剑架'}</button></div>`
+  const status = result.querySelector<HTMLElement>('.poster-status')!
+  const posterButtons = result.querySelectorAll<HTMLButtonElement>('[data-poster]')
+  for (const button of posterButtons) button.onclick = async () => {
+    const copying = button.dataset.poster === 'clipboard'
+    for (const control of posterButtons) control.disabled = true
+    status.textContent = '正在拓印剑帖…'
+    try {
+      await exportSwordPoster({
+        id, record: item, keeper: game.keeper, mode: kind, chronicles: game.chronicles[id] ?? [],
+        forgeNumber: item.forgeNumber ?? (kind === 'last' || entry.count === 1 ? entry.count : undefined),
+      }, copying ? 'clipboard' : 'download')
+      status.textContent = copying ? '剑帖图片已复制，可直接粘贴分享。' : '剑帖已拓印，请在浏览器下载列表查看 PNG。'
+    } catch {
+      status.textContent = copying ? '图片复制失败，可点击下载保存剑帖。' : '剑帖未能导出，请重试。'
+    } finally { for (const control of posterButtons) control.disabled = false }
+  }
   if ($('result-next')) $('result-next').onclick = openAtlas
-  blueprint('finished-art', id, weaponForm(id, item.score)); paintIcons(result); result.showModal()
-  if ($('again')) $('again').onclick = () => void startNewForge(id)
+  if (!result.open) result.showModal()
+  blueprint('finished-art', id, weaponForm(id, item.score)); paintIcons(result)
+  result.querySelectorAll<HTMLButtonElement>('[data-settle-slot]').forEach(button => {
+    const commission = game.commissions.find(c => c.slot === Number(button.dataset.settleSlot))!
+    button.onclick = () => void settleSword(commission)
+  })
+  if ($('smelt')) $('smelt').onclick = () => void settleSword()
+  if ($('again')) $('again').onclick = () => bailout ? void collectBailout() : void startNewForge(id)
   $('back').onclick = () => {
     result.close()
     if (!inAtlas) {
@@ -318,21 +550,36 @@ function showResult(kind: 'last' | 'best', id = game.selected) {
   }
 }
 function resetFeedback() {
+  settlementNote = ''
   reveal.cancel()
   rhythm.reset(); swing = null; impacts.length = 0
   $('impact').replaceChildren()
 }
+let errorTimeout: number | undefined
 function saveError(text: string) {
+  window.clearTimeout(errorTimeout)
   $('save-error').textContent = text; $('save-error').hidden = !text
+  if (text) errorTimeout = window.setTimeout(() => saveError(''), 4000)
 }
+$('save-error').onclick = () => saveError('')
 function showSavedGame(saved: Game) {
+  const wasInTrial = dailyMode
   game = saved
+  if (!game.daily || game.daily.dateKey !== todayKey() || dailyComplete(game.daily)) dailyMode = false
   camera.reset()
   if (result.open) result.close()
   saveError('')
   rackPage = chapterOf(game.selected); resetFeedback(); refresh()
   if (saveDialog.open) $('save-current-progress').textContent = progressSummary(game)
-  if (!saveDialog.open && atlasHost.hidden && stageOf(game) === 'finished') showResult('last')
+  if (dailyDialog.open) {
+    if (game.daily?.dateKey === todayKey()) dailyOverview.refresh(game.daily, game.keeper)
+    else dailyDialog.close()
+  }
+  if (wasInTrial && game.daily?.dateKey === todayKey() && dailyComplete(game.daily) && !saveDialog.open) {
+    dailyOverview.open(game.daily, game.keeper)
+  } else if (!dailyMode && !dailyDialog.open && !saveDialog.open && atlasHost.hidden && stageOf(game) === 'finished') {
+    showResult('last')
+  }
 }
 const saveFile = $<HTMLInputElement>('save-file')
 const saveStatus = $('save-status')
@@ -450,29 +697,80 @@ async function change(update: (draft: Game) => boolean | void): Promise<boolean>
     return false
   } finally { busy = false }
 }
+async function openDaily() {
+  if (busy || swing || reveal.active || camera.phase === 'leaving' || result.open || saveDialog.open) return
+  const date = todayKey()
+  rhythm.cancelBuffer()
+  camera.reset()
+  if (game.daily?.dateKey !== date) {
+    dailyMode = false
+    refresh()
+    if (!await change(draft => ensureDaily(draft, date))) return
+  }
+  refresh()
+  dailyOverview.open(game.daily!, game.keeper)
+}
+function leaveTrial() {
+  if (busy || swing || reveal.active || camera.phase === 'leaving') return
+  dailyMode = false
+  resetFeedback(); camera.reset(); refresh()
+  $('open-daily').focus({preventScroll: true})
+  announce('已暂离今日试炼，三炉进度已保存。')
+}
+async function enterTrial() {
+  if (busy || swing || !game.daily) return
+  if (game.daily.dateKey !== todayKey()) { await openDaily(); return }
+  if (dailyComplete(game.daily)) { await openDaily(); return }
+  const bout = game.daily.bouts[game.daily.activeBout]
+  if (bout.sword.strikes.length === bout.sword.cap && !await change(nextDailyBout)) return
+  if (!atlasHost.hidden) leaveAtlas()
+  dailyMode = true
+  sound.prime(); beginForge()
+  $('daily-banner').scrollIntoView({block: 'start'})
+}
+function finishOnBench() {
+  if (!dailyMode || !game.daily) { showResult('last'); return }
+  if (dailyComplete(game.daily)) {
+    dailyMode = false
+    resetFeedback(); refresh()
+    dailyOverview.open(game.daily, game.keeper)
+    announce(`今日三炉圆满，试炼赏金 ${game.daily.rewardCoins} 铸币。`)
+    return
+  }
+  refresh(); action.focus({preventScroll: true})
+  announce(`第 ${game.daily.activeBout + 1} 炉已成，可进入下一炉。`)
+}
+$('open-daily').onclick = () => void openDaily()
+$('leave-daily').onclick = leaveTrial
+
+function warmNextForm() {
+  const {current, selected} = bench()
+  const score = current?.score ?? 0
+  if (score < 70) originalImage(selected, 'mingqi')
+  else if (score < 130) {
+    originalImage(selected, 'tianzhu')
+    reveal.prepare(selected)
+  }
+}
 function beginForge() {
   resetFeedback(); camera.reset(); camera.enter(); refresh()
-  if ((game.current?.score ?? 0) < 130) reveal.prepare(game.selected)
-  announce(weapons[game.selected].name + '已上砧，山景正在显现')
+  mainCanvas.focus({preventScroll: true})
+  warmNextForm()
+  announce(weapons[bench().selected].name + '已上砧，山景正在显现')
 }
 async function startNewForge(id: WeaponId) {
   if (busy || swing || stageOf(game) === 'forging') return
-  const started = await change(draft => startForge(draft, id))
-  if (!started && (game.coins !== 0 || stageOf(game) === 'forging')) return
+  if (!await change(draft => startForge(draft, id))) return
   if (result.open) result.close()
   if (!atlasHost.hidden) leaveAtlas()
-  if (started) {
-    rackPage = chapterOf(id)
-    beginForge()
-  } else {
-    camera.reset(); refresh()
-    saveError('铸币不足')
-    action.focus({ preventScroll: true })
-  }
+  rackPage = chapterOf(id)
+  beginForge()
 }
 async function takeAction() {
-  if (!atlasHost.hidden || result.open || swing || busy) return
-  primeAudio()
+  if (!atlasHost.hidden || result.open || dailyDialog.open || swing || busy) return
+  sound.prime()
+  if (dailyMode) { await enterTrial(); return }
+  if (showBailout(game)) { await collectBailout(); return }
   switch (stageOf(game)) {
     case 'waiting':
       await claimBatch(0)
@@ -490,26 +788,31 @@ function canFollow(now: number) {
   return !swing || (swing.landedAt !== null && now - swing.landedAt >= timing.contactHold + timing.fall / 2)
 }
 function pressHammer() {
-  if (reveal.active || camera.phase !== 'close' || !atlasHost.hidden || result.open || swing?.final || stageOf(game) !== 'forging' || (busy && !swing)) return
+  if (reveal.active || camera.phase !== 'close' || !atlasHost.hidden || result.open || dailyDialog.open || swing?.final || bench().stage !== 'forging' || (busy && !swing)) return
   const now = performance.now()
-  primeAudio()
+  sound.prime()
   const beat = rhythm.press(now, canFollow(now))
   if (beat !== null) void startHammer(beat)
 }
 async function startHammer(start: number) {
-  const sword = game.current!
+  if (dailyMode && game.daily?.dateKey !== todayKey()) { await openDaily(); return }
+  const {current: sword, selected} = bench()
+  if (!sword) return
   const stroke: Swing = {
     start, from: hammerLift(start, swing), landedAt: null,
     contactDue: contactDeadline(start, impacts.at(-1)?.at ?? null),
     before: game, final: sword.strikes.length + 1 === sword.cap,
   }
   swing = stroke
+  refreshTactics(bench())
+  $<HTMLButtonElement>('open-daily').disabled = true
+  $<HTMLButtonElement>('leave-daily').disabled = true
   openSave.disabled = true
   $<HTMLButtonElement>('open-atlas').disabled = true
   $<HTMLButtonElement>('best').disabled = $<HTMLButtonElement>('recent').disabled = true
   // Keep the accepted hit across refresh, and reveal its single saved roll at contact.
   let rolled: Strike | undefined
-  const saved = await change(draft => { rolled = strikeGame(draft) })
+  const saved = await change(draft => { rolled = dailyMode ? strikeDaily(draft) : strikeGame(draft) })
   if (swing !== stroke) return
   if (!saved || !rolled) { resetFeedback(); refresh(); return }
   if (crossesTianzhu(rolled)) {
@@ -518,22 +821,23 @@ async function startHammer(start: number) {
     $('impact').replaceChildren()
     action.disabled = true
     const strike = rolled
-    void reveal.start(game.selected, soundOn, audio, () => {
+    void reveal.start(selected, soundOn, sound.context, () => {
+      sound.vibrate(strike.kind)
       stroke.landedAt = performance.now()
-      refreshScore(game.selected, game.current)
-      announce(`${weapons[game.selected].name}天铸显剑，累计武力 ${strike.total}`)
+      refreshScore(bench())
+      announce(`${weapons[selected].name}天铸显剑，累计武力 ${strike.total}`)
     }, () => {
       swing = null
-      if (stroke.final) camera.leave(() => showResult('last'))
+      if (stroke.final) camera.leave(finishOnBench)
       else mainCanvas.focus({preventScroll: true})
       refresh()
     })
     return
   }
-  const image = originalImage(game.selected, weaponForm(game.selected, rolled.total))
+  const image = originalImage(selected, weaponForm(selected, rolled.total))
   if (image && !image.complete) await image.decode().catch(() => {})
   if (swing === stroke) {
-    forgeAnchor(game.selected, weaponForm(game.selected, rolled.total))
+    forgeAnchor(selected, weaponForm(selected, rolled.total))
     stroke.strike = rolled
   }
 }
@@ -544,7 +848,10 @@ function revealImpact(stroke: Swing, strike: Strike) {
     action.textContent = '收锤中'
     stroke.resultNotBefore = performance.now() + 720
   }
-  const enteringBackdrop = refreshScore(game.selected, game.current)
+  const view = bench(), selected = view.selected
+  const enteringBackdrop = refreshScore(view)
+  const enteredMingqi = strike.total >= 70 && strike.total < 130 && strike.total - strike.gain < 70
+  if (!stroke.final && enteredMingqi) warmNextForm()
   if (stroke.final && enteringBackdrop) {
     // Give the new scene a moment before the card covers it, even on a cold image load.
     stroke.resultNotBefore = Infinity
@@ -552,13 +859,17 @@ function revealImpact(stroke: Swing, strike: Strike) {
       stroke.resultNotBefore = performance.now() + (ready ? 950 : 720)
     })
   }
-  const note = capNote(strike)
-  $('impact').innerHTML = `<div class="strike-pop" data-kind="${strike.kind}"><small>${strike.kind}${note ? ' · ' + note : ''}</small><b>${note ? '实计 ' : ''}+${strike.gain}</b><span>${strike.total} 武力 · ${rating(strike.total)}</span></div>`
-  announce(`${strike.kind}，抽中 ${strike.rolled}，实计 ${strike.gain}，累计武力 ${strike.total}，${rating(strike.total)}`)
+  const tags = [strike.kind, ...strikeNotes(strike)]
+  const label = tags.map((tag, index) => `<i class="strike-tag">${index ? '· ' : ''}${tag}</i>`).join(' ')
+  $('impact').innerHTML = `<div class="strike-pop" data-kind="${strike.kind}"><small>${label}</small><b>+${strike.gain}</b><span>${strike.total} 武力 · ${rating(strike.total)}</span></div>`
+  announce(`${tags.join(' · ')}，抽中 ${strike.rolled}，实计 ${strike.gain}，累计武力 ${strike.total}，${rating(strike.total)}`)
   stroke.landedAt = performance.now()
-  impacts.push({ at: stroke.landedAt, strike, anchor: forgeAnchor(game.selected, forgeForm) })
-  clang(strike.kind)
+  impacts.push({ at: stroke.landedAt, strike, hammer: view.current!.hammer, anchor: forgeAnchor(selected, forgeForm) })
+  sound.vibrate(strike.kind)
+  sound.play(strike.kind)
+  if (enteredMingqi && !view.current!.rewoundMingqi) sound.play('mingqi')
 }
+let lastIdleFrame = ''
 function frame() {
   const now = performance.now()
   if (!atlasHost.hidden) { atlas.animate(now); requestAnimationFrame(frame); return }
@@ -573,11 +884,13 @@ function frame() {
     if (swing.landedAt !== null && now - swing.landedAt >= timing.contactHold + timing.rebound + timing.settle && now >= (swing.resultNotBefore ?? 0)) {
       const finished = swing.final
       swing = null
-      if (finished) camera.leave(() => showResult('last'))
+      if (finished) camera.leave(finishOnBench)
       refresh()
     }
   }
-  if (camera.phase === 'close' && stageOf(game) === 'forging' && !result.open && !busy && canFollow(now)) {
+  const daily = dailyMode ? game.daily : null
+  const selected = daily ? daily.bouts[daily.activeBout].weaponId : game.selected
+  if (camera.phase === 'close' && bench().stage === 'forging' && !result.open && !dailyDialog.open && !busy && canFollow(now)) {
     const queued = rhythm.poll(now)
     if (queued !== null) void startHammer(queued)
   }
@@ -587,9 +900,14 @@ function frame() {
   if (width > 0 && height > 0) {
     if (mainCanvas.width !== width) mainCanvas.width = width
     if (mainCanvas.height !== height) mainCanvas.height = height
-    const lift = swing && !swing.strike ? swing.from : hammerLift(now, swing)
-    const motion = swing ? Math.min(1, Math.max(0, 1 - lift / 1.18)) : 0
-    drawForge(ctx, now, lift, impacts, motion, game.selected, forgeForm)
+    const idle = camera.phase === 'wide' && !swing ? idleForgeFrame(selected, forgeForm, now, impacts) : null
+    const key = idle === null ? '' : `${width}:${height}:${selected}:${forgeForm}:${idle}`
+    if (!key || key !== lastIdleFrame) {
+      const lift = swing && !swing.strike ? swing.from : hammerLift(now, swing)
+      const motion = swing ? Math.min(1, Math.max(0, 1 - lift / 1.18)) : 0
+      const ready = drawForge(ctx, now, lift, impacts, motion, selected, forgeForm)
+      lastIdleFrame = ready ? key : ''
+    }
   }
   requestAnimationFrame(frame)
 }
@@ -598,13 +916,46 @@ for (const button of rack) {
   const id = button.dataset.weapon as WeaponId
   button.onclick = () => equipWeapon(id)
 }
+for (const button of hammerButtons) {
+  const id = button.dataset.hammer as HammerId
+  button.onclick = async () => {
+    if (swing || busy || camera.phase === 'leaving') return
+    const purchasing = !game.unlockedHammers.includes(id)
+    if (purchasing) sound.prime()
+    if (await change(draft => equipHammer(draft, id))) {
+      if (purchasing) sound.play('coins')
+      refresh()
+      announce(`已装备${hammers[id].name}，铸币 ${game.coins}`)
+    }
+  }
+}
+async function useTactic(tactic: FireChoice | 'rewind') {
+  if (swing || busy || reveal.active || result.open || saveDialog.open || dailyDialog.open || !atlasHost.hidden ||
+    camera.phase === 'leaving' || bench().stage !== 'forging') return
+  rhythm.cancelBuffer()
+  sound.prime()
+  if (!await change(draft => {
+    if (dailyMode) return tactic === 'rewind' ? rewindDailyStrike(draft) : armDailyFire(draft, tactic)
+    return tactic === 'rewind' ? rewindStrike(draft) : armFire(draft, tactic)
+  })) return
+  if (tactic === 'rewind') resetFeedback()
+  refresh()
+  mainCanvas.focus({preventScroll: true})
+  const status = bench().current!.armedFire
+  if (tactic === 'rewind') sound.play('rewind')
+  else if (status) sound.play(status)
+  announce(tactic === 'rewind' ? '上一锤已撤回，可重新挥锤' : status === null ? '已取消炉火择机' :
+    status === 'surge' ? '下一锤将鼓风催火' : '下一锤将寒泉淬定')
+}
+for (const button of fireButtons) button.onclick = () => void useTactic(button.dataset.fire as FireChoice)
+rewindButton.onclick = () => void useTactic('rewind')
 rackSelect.onchange = () => { rackPage = Number(rackSelect.value); refresh() }
 $('open-atlas').onclick = $('milestone').onclick = openAtlas
 $('best').onclick = () => showResult('best')
 $('recent').onclick = () => showResult('last')
 action.onclick = event => {
   if (event.detail > 1 || camera.phase === 'leaving') return
-  if (camera.phase !== 'wide' && stageOf(game) === 'forging') { pauseForge(); return }
+  if (camera.phase !== 'wide' && bench().stage === 'forging') { pauseForge(); return }
   if (scene.hasAttribute('data-preview')) camera.reset()
   void takeAction()
 }
@@ -634,7 +985,7 @@ scene.onpointermove = e => {
     pauseForge()
   }
 }
-scene.onpointerup = () => { edgeStart = null; primeAudio() }
+scene.onpointerup = () => { edgeStart = null; sound.prime() }
 scene.onpointercancel = () => { edgeStart = null }
 
 // Older iOS Safari can still zoom on a double tap with touch-action: manipulation.
@@ -660,13 +1011,27 @@ if ('ongesturestart' in window) {
   }, { passive: false })
   app.addEventListener('touchcancel', () => { down = lastTap = undefined })
 }
+const tacticKeys: Partial<Record<string, FireChoice | 'rewind'>> = {
+  Digit1: 'surge', Numpad1: 'surge', Digit2: 'quench', Numpad2: 'quench', KeyR: 'rewind',
+}
 document.addEventListener('keydown', e => {
   if (reveal.active) {
-    if (e.code === 'Space' || e.code === 'Escape') e.preventDefault()
+    if (e.code === 'Space' || e.code === 'Escape') {
+      e.preventDefault()
+      if (e.code === 'Escape' || performance.now() - reveal.startedAt >= 400) reveal.skip()
+    }
     return
   }
-  if (camera.phase === 'wide' || result.open || !atlasHost.hidden) return
+  if (camera.phase === 'wide' || result.open || saveDialog.open || dailyDialog.open || !atlasHost.hidden) return
   if (e.code === 'Escape') { e.preventDefault(); pauseForge(); return }
+  if (camera.phase === 'close' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+    const tactic = tacticKeys[e.code]
+    if (tactic) {
+      e.preventDefault()
+      if (!e.repeat) void useTactic(tactic)
+      return
+    }
+  }
   if (e.target !== mainCanvas && e.target !== document.body) return
   if (e.code !== 'Space' || e.altKey || e.ctrlKey || e.metaKey) return
   e.preventDefault()
@@ -679,13 +1044,17 @@ document.addEventListener('keyup', e => {
 })
 window.addEventListener('blur', () => { hammerKeys.clear(); rhythm.cancelBuffer() })
 document.addEventListener('visibilitychange', () => { if (document.hidden) rhythm.cancelBuffer() })
-$('sound').onclick = () => { soundOn = !soundOn; primeAudio(); refreshSound() }
+$('sound').onclick = () => {
+  soundOn = !soundOn
+  try { localStorage.setItem(soundKey, String(soundOn)) } catch { /* Keep the preference for this session. */ }
+  refreshSound(); sound.prime()
+}
 result.querySelector<HTMLButtonElement>('.close')!.onclick = () => result.close()
 window.addEventListener('storage', event => { if (isGameStorageEvent(event)) restore() })
 const expand = $('expand')
 expand.onclick = () => {
   if (camera.phase !== 'wide') pauseForge()
-  else if (stageOf(game) === 'forging') beginForge()
+  else if (bench().stage === 'forging') beginForge()
   else camera.enter(true)
 }
 const initialBackup = document.getElementById('initial-game-backup')?.textContent ?? undefined
