@@ -431,8 +431,8 @@ importSave.onclick = async () => {
     importing = busy = false
   }
 }
-async function restore() {
-  try { showSavedGame(await loadGame()) }
+async function restore(initialBackup?: string) {
+  try { showSavedGame(await loadGame(initialBackup)) }
   catch { saveError('本地存档读取失败。请检查浏览器的网站存储权限。') }
 }
 async function change(update: (draft: Game) => boolean | void): Promise<boolean> {
@@ -688,4 +688,5 @@ expand.onclick = () => {
   else if (stageOf(game) === 'forging') beginForge()
   else camera.enter(true)
 }
-refreshSound(); restore(); paintIcons(); requestAnimationFrame(frame)
+const initialBackup = document.getElementById('initial-game-backup')?.textContent ?? undefined
+refreshSound(); restore(initialBackup); paintIcons(); requestAnimationFrame(frame)

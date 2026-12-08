@@ -237,6 +237,36 @@ test('导出和导入保留铸币、成品和未完成的锻造，并沿用目�
   assert.equal(resumed.game.current!.strikes.length, 2)
 })
 
+test('私人版备份只在首次读取时初始化，以本机修订号继续锻造', async () => {
+  const memory = testStorage()
+  const source = freshGame()
+  claimChapter(source, 0)
+  startForge(source, 'bailu')
+  strikeGame(source, () => 0)
+  source.revision = 22
+  const backup = JSON.stringify(source)
+  const initial = { ...source, revision: 0 }
+  const [first, second] = await Promise.all([loadGame(backup), loadGame(JSON.stringify(freshGame()))])
+  assert.deepEqual(first, initial)
+  assert.deepEqual(second, initial)
+  assert.deepEqual(JSON.parse(memory.get(key)!), initial)
+
+  const resumed = await saveChange(0, game => { strikeGame(game, () => 0) })
+  assert.equal(resumed.applied, true)
+  assert.equal(resumed.game.current!.strikes.length, 2)
+  assert.deepEqual(await loadGame(backup), resumed.game)
+})
+
+test('未启用私人版备份时照常新建存档，已存在的初始存档也不会被覆盖', async () => {
+  const memory = testStorage()
+  await assert.rejects(loadGame('invalid backup'), /存档备份/)
+  assert.equal(memory.has(key), false)
+  const existing = await loadGame()
+  const backup = JSON.stringify({ ...freshGame(), claimedChapters: 1, coins: 3 })
+  assert.deepEqual(await loadGame(backup), existing)
+  assert.equal(memory.get(key), JSON.stringify(existing))
+})
+
 test('旧版备份升级并移除锤击、成品和存档中的未知字段', async () => {
   const memory = testStorage()
   const sword = oldSword([8], 2)

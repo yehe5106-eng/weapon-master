@@ -156,9 +156,15 @@ function decodeGame(raw: string) {
 }
 
 // Called under the same lock as deductions, including first visit and migration.
-function readGame(persist = true): Game {
+function readGame(persist = true, initialBackup?: string): Game {
   const raw = localStorage.getItem(KEY)
-  const { game, migrated } = raw === null ? { game: freshGame(), migrated: true } : decodeGame(raw)
+  if (raw === null) {
+    const game = initialBackup === undefined ? freshGame() : parseGameBackup(initialBackup)
+    game.revision = 0
+    if (persist) localStorage.setItem(KEY, JSON.stringify(game))
+    return game
+  }
+  const { game, migrated } = decodeGame(raw)
   if (persist && migrated) localStorage.setItem(KEY, JSON.stringify(game))
   return game
 }
@@ -180,8 +186,8 @@ function withSaveLock<T>(operation: () => T): Promise<T> {
     }
   })
 }
-export function loadGame() {
-  return withSaveLock(() => readGame())
+export function loadGame(initialBackup?: string) {
+  return withSaveLock(() => readGame(true, initialBackup))
 }
 export function parseGameBackup(backup: string): Game {
   try { return decodeGame(backup).game }
