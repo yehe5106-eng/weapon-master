@@ -1,0 +1,112 @@
+import { chapters, weaponDescription, weaponForm, weapons, weaponIds, type WeaponId } from './catalog'
+import { canClaim, collectionState, forgedCount, stageOf, type Game } from './save'
+import { drawBlueprint } from './art'
+import { rating } from './forge'
+import { icon } from './icons'
+
+const numbers = ['一', '二', '三', '四']
+const accents = ['#9cc9b3', '#e1b178', '#aebbe5', '#c8a4db']
+type Actions = {
+  game: () => Game
+  leave: () => void
+  claim: (chapter: number) => Promise<boolean>
+  equip: (id: WeaponId) => Promise<void>
+  best: (id: WeaponId) => void
+  keeper: (id: WeaponId) => Promise<boolean>
+}
+
+export function createAtlas(host: HTMLElement, actions: Actions) {
+  host.innerHTML = `
+    <div class="atlas-top"><div><h1>四十锋剑谱</h1><p id="atlas-progress"></p></div><button class="outline-button" id="leave-atlas">返回工坊</button></div>
+    <div class="atlas-rail" aria-label="主线进度"><i></i></div>
+    <nav class="chapter-tabs" aria-label="选择章节"></nav>
+    <section class="atlas-section panel"><div class="atlas-section-head"><div><h2 id="chapter-title"></h2><p id="chapter-goal"></p></div><button id="chapter-claim" class="claim-button"></button></div><div class="folio-grid"></div></section>
+    <dialog class="folio-dialog" aria-labelledby="folio-name"><div class="modal-top"><h2 id="folio-name"></h2><button class="close" aria-label="关闭剑谱详情">×</button></div><div class="folio-detail"></div></dialog>`
+  const find = <T extends HTMLElement = HTMLElement>(query: string) => host.querySelector<T>(query)!
+  const tabs = find('.chapter-tabs'), grid = find('.folio-grid')
+  const dialog = find<HTMLDialogElement>('dialog'), detail = find('.folio-detail')
+  const claimButton = find<HTMLButtonElement>('#chapter-claim')
+  let chapter = 0, inspecting: WeaponId | null = null, previewStart = -Infinity
+  tabs.innerHTML = chapters.map((ch, i) => `<button data-chapter="${i}" style="--accent:${accents[i]}"><small>第${numbers[i]}章</small><strong>${ch.name}</strong><span></span></button>`).join('')
+  find('#leave-atlas').onclick = actions.leave
+  find('.close').onclick = () => dialog.close()
+
+  function refresh() {
+    if (host.hidden) return
+    const game = actions.game(), count = forgedCount(game)
+    find('#atlas-progress').innerHTML = `<span>已铸成 ${count} / ${weaponIds.length} 款</span>` + (game.keeper ? `<span>四十锋主 · 镇坊剑「${weapons[game.keeper].name}」</span>` : '')
+    find('.atlas-rail i').style.width = `${count / weaponIds.length * 100}%`
+    for (const [i, button] of [...tabs.querySelectorAll('button')].entries()) {
+      const n = chapters[i].ids.filter(id => game.records[id]).length
+      button.setAttribute('aria-pressed', String(i === chapter))
+      button.querySelector('span')!.textContent = canClaim(game, i) ? '可领取' : i < game.claimedChapters ? `${n} / 10` : '待解锁'
+    }
+    host.style.setProperty('--accent', accents[chapter])
+    const ch = chapters[chapter], ready = canClaim(game, chapter)
+    find('#chapter-title').textContent = `第${numbers[chapter]}章 · ${ch.name}`
+    let goal: string
+    if (count === 40) goal = game.keeper ? '四十款已集齐，可回工坊自由重铸。' : '四十款已集齐。选一件成品为镇坊剑，即可获得「四十锋主」称号。'
+    else if (ready) goal = '本章十款剑胚已开放领取。'
+    else if (chapter >= game.claimedChapters) goal = `累计首铸 ${chapter * 10} 款后开放领取，当前 ${count} 款。`
+    else goal = `本章首铸 ${ch.ids.filter(id => game.records[id]).length} / 10 款` + (chapter < 3 ? ` · 累计首铸 ${(chapter+1)*10} 款开放下一章。` : ' · 集齐后可选镇坊剑。')
+    find('#chapter-goal').textContent = goal
+    claimButton.hidden = !ready
+    claimButton.textContent = '领取本章十款剑胚'
+    grid.innerHTML = ch.ids.map(id => {
+      const w = weapons[id], state = collectionState(game, chapter, id), entry = game.records[id]
+      return `<button class="folio-entry" data-id="${id}" data-state="${state}" aria-label="${w.name}，${state}"><div class="folio-art"><canvas width="260" height="124" aria-hidden="true"></canvas></div><div class="folio-info"><strong>${w.name}</strong><small>${w.kind}</small></div><div class="folio-meta"><span>${state}</span>${game.keeper === id ? '<b>镇坊剑</b>' : entry ? `<b>${entry.best.score} · ${rating(entry.best.score)}</b>` : ''}</div></button>`
+    }).join('')
+    for (const [i, canvas] of [...grid.querySelectorAll('canvas')].entries()) {
+      const id = ch.ids[i]
+      drawBlueprint(canvas.getContext('2d')!,canvas.width,canvas.height,id,weaponForm(id,game.records[id]?.best.score ?? 0))
+    }
+  }
+
+  function inspect(id: WeaponId) {
+    const game = actions.game(), weapon = weapons[id], entry = game.records[id]
+    inspecting = id; previewStart = -Infinity
+    find('#folio-name').textContent = weapon.name
+    detail.innerHTML = `<div class="blueprint folio-preview"><canvas width="500" height="210" aria-label="${weapon.name}外观"></canvas></div>
+      <div class="folio-caption"><b>${weapon.kind}</b><span>${collectionState(game,chapter,id)}</span></div><p>${weaponDescription(id,weaponForm(id,entry?.best.score ?? 0))}</p>
+      ${id === 'wuzi' ? '<button class="outline-button" data-action="swing">挥动预览</button>' : ''}
+      ${entry ? `<button class="record-link" data-action="best">查看最佳成品 <b>${entry.best.score} 武力 · ${rating(entry.best.score)}</b></button>` : ''}
+      ${forgedCount(game) === 40 && entry ? `<button data-action="keeper" class="claim-button" ${game.keeper === id ? 'disabled' : ''}>${game.keeper === id ? '已选为镇坊剑' : '选为镇坊剑'}</button>` : ''}
+      ${chapter < game.claimedChapters ? `<button class="primary" data-action="equip" ${stageOf(game) === 'forging' && game.selected !== id ? 'disabled' : ''}>${stageOf(game) === 'forging' ? game.selected === id ? '继续打剑' : '收锤后可换剑' : '选中并返回工坊'}</button>` : ''}`
+    paintPreview(performance.now())
+    if (!dialog.open) dialog.showModal()
+  }
+  function paintPreview(now: number) {
+    if (!inspecting) return
+    const canvas = find<HTMLCanvasElement>('.folio-preview canvas')
+    const progress = Math.min(1, (now - previewStart) / 950)
+    const form = weaponForm(inspecting, actions.game().records[inspecting]?.best.score ?? 0)
+    drawBlueprint(canvas.getContext('2d')!, canvas.width, canvas.height, inspecting, form, now/1000, progress < 1 ? Math.sin(progress*Math.PI) : 0)
+  }
+  detail.onclick = async event => {
+    const id = inspecting
+    if (!id) return
+    switch ((event.target as HTMLElement).closest('button')?.dataset.action) {
+      case 'swing': previewStart = performance.now(); break
+      case 'best': dialog.close(); actions.best(id); break
+      case 'equip': dialog.close(); await actions.equip(id); break
+      case 'keeper':
+        if (await actions.keeper(id)) { refresh(); inspect(id) }
+        break
+    }
+  }
+  tabs.onclick = event => {
+    const tab = (event.target as HTMLElement).closest('button')
+    if (tab) { chapter = Number(tab.dataset.chapter); refresh() }
+  }
+  grid.onclick = event => {
+    const button = (event.target as HTMLElement).closest('button')
+    if (button) inspect(button.dataset.id as WeaponId)
+  }
+  claimButton.onclick = async () => { if (await actions.claim(chapter)) refresh() }
+  return {
+    open(page: number) { chapter = page; host.hidden = false; refresh(); tabs.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({preventScroll:true}) },
+    close() { if (dialog.open) dialog.close(); host.hidden = true },
+    refresh() { refresh(); if (dialog.open && inspecting) inspect(inspecting) },
+    animate(now: number) { if (dialog.open && (inspecting === 'yinghe' || inspecting === 'wuzi')) paintPreview(now) },
+  }
+}
