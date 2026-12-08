@@ -10,11 +10,11 @@
 
 使用 Node.js 24。首次检出运行 `npm ci`，之后用 `npm run dev` 启动工坊。`npm test` 检查锻造规则与存档兼容性，`npm run build` 检查 TypeScript 并生成可托管的 `dist/`。
 
-## 更新私人版
+## 更新线上版
 
-在本工程修改和测试，使用 Sites 将新版本发布到 `.openai/hosting.json` 记录的现有站点，沿用仅所有者可访问的权限和原网址。Sites 的版本记录对应 Git 提交。游戏规则位于 `src/forge.ts`，兵器配置位于 `src/catalog.ts`，存档读取、校验与旧版升级位于 `src/save.ts`。
+运行 `npm run build` 后，通过 Sites 将 `dist/` 发布到 `.openai/hosting.json` 记录的原网址。任何人都可以打开链接游玩。新浏览器从新游戏开始，回访时读取该浏览器自己的进度。Sites 的版本记录对应 Git 提交。游戏规则位于 `src/forge.ts`，兵器配置位于 `src/catalog.ts`，存档读取、校验与旧版升级位于 `src/save.ts`。
 
-私人发布使用 `npm run build:private -- .backups/weapon-master-2026-12-08-r2653.json`，随后将生成的 `build/` 随 Sites 版本归档。普通预览使用 `dist/`。备份 JSON 单独保存在本机的 `.backups/` 中。私人版会在浏览器首次打开时从备份初始化，之后优先读取该浏览器的进度。
+如需在本机从历史备份开局，运行 `npm run build:private -- .backups/weapon-master-2026-12-08-r2653.json`，使用生成的 `build/`。该目录含个人进度。原始备份保存在本机的 `.backups/` 中。
 
 ## 存档兼容
 
