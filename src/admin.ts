@@ -8,6 +8,7 @@ import {
   isArchiveStorageEvent,
   listArchives,
   restoreArchive,
+  syncArchivesFromCloud,
   type ArchiveEntry,
 } from './admin-vault'
 import { weaponIds, weapons } from './catalog'
@@ -17,10 +18,12 @@ import {
   forgedCount,
   freshGame,
   importGame,
+  isCloudConnected,
   isGameStorageEvent,
   loadGame,
   parseGameBackup,
   stageOf,
+  syncFromCloud,
   type Game,
 } from './save'
 
@@ -45,8 +48,8 @@ $('admin-app').innerHTML = `
   <section class="panel" aria-labelledby="live-title">
     <div class="panel-head">
       <div>
-        <h2 id="live-title">${icon('sword')}当前本机存档状态</h2>
-        <p class="panel-sub">与《武器大师》主游戏共用同一浏览器存档，操作后实时同步。</p>
+        <h2 id="live-title">${icon('sword')}当前存档状态</h2>
+        <p class="panel-sub" id="cloud-status">正在检测云端存档连接…</p>
       </div>
       <button type="button" class="outline-btn" id="refresh-live">刷新状态</button>
     </div>
@@ -187,11 +190,17 @@ function renderArchives() {
 
 async function syncLive() {
   try {
+    await syncFromCloud()
+    await syncArchivesFromCloud()
     game = await loadGame()
+    const statusEl = $('cloud-status')
+    statusEl.textContent = isCloudConnected()
+      ? '云端已连接（Cloudflare KV）· 手机与电脑端存档及归档实时互通。'
+      : '本地模式 · 当前仅读写本浏览器存档（部署到 Cloudflare Pages 并绑定 FORGE_KV 后自动开启云同步）。'
     renderLiveStats()
     renderArchives()
   } catch {
-    showNotice(vaultNotice, '读取本地存档失败，请检查浏览器存储权限。', true)
+    showNotice(vaultNotice, '读取存档失败，请检查网络或浏览器存储权限。', true)
   }
 }
 

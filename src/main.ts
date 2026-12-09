@@ -16,7 +16,7 @@ import { createAtlas } from './atlas'
 import { canFulfillCommission, claimBailout, fulfillCommission, needsBailout, refreshCommissions, smeltCurrentSword, smeltYield, type Commission } from './commissions'
 import { chapters, weaponDescription, weaponForm, weaponIds, weapons, type WeaponForm, type WeaponId } from './catalog'
 import { originalImage } from './weapon-art'
-import { armFire, canClaim, claimChapter, designateKeeper, equipHammer, exportGame, forgedCount, freshGame, importGame, isGameStorageEvent, loadGame, parseGameBackup, rewindStrike, saveChange, selectWeapon, stageOf, startForge, strikeGame, type Game } from './save'
+import { armFire, canClaim, claimChapter, designateKeeper, equipHammer, exportGame, flushCloudSave, forgedCount, freshGame, importGame, isGameStorageEvent, loadGame, parseGameBackup, rewindStrike, saveChange, selectWeapon, stageOf, startForge, strikeGame, syncFromCloud, type Game } from './save'
 import { icon, paintIcons } from './icons'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T
@@ -1076,7 +1076,21 @@ document.addEventListener('keyup', e => {
   if (hammerKeys.delete(e.code)) e.preventDefault()
 })
 window.addEventListener('blur', () => { hammerKeys.clear(); rhythm.cancelBuffer() })
-document.addEventListener('visibilitychange', () => { if (document.hidden) rhythm.cancelBuffer() })
+async function pullLatestFromCloud() {
+  try {
+    const synced = await syncFromCloud()
+    if (synced.changed && synced.game && !swing && !busy) showSavedGame(synced.game)
+  } catch { /* Keep local save active if cloud sync is temporarily unavailable. */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    rhythm.cancelBuffer()
+    void flushCloudSave(true)
+  } else if (!swing && !busy) {
+    void pullLatestFromCloud()
+  }
+})
+window.addEventListener('pagehide', () => { void flushCloudSave(true) })
 $('sound').onclick = () => {
   soundOn = !soundOn
   try { localStorage.setItem(soundKey, String(soundOn)) } catch { /* Keep the preference for this session. */ }
@@ -1091,4 +1105,4 @@ expand.onclick = () => {
   else camera.enter(true)
 }
 const initialBackup = document.getElementById('initial-game-backup')?.textContent ?? undefined
-refreshSound(); restore(initialBackup); paintIcons(); requestAnimationFrame(frame)
+refreshSound(); void restore(initialBackup).then(() => pullLatestFromCloud()); paintIcons(); requestAnimationFrame(frame)

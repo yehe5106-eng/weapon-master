@@ -4,6 +4,9 @@ import { createCommissions, readCommissions, smeltCurrentSword, smeltYield, type
 import { packChronicles, readChronicles, readChronicleEntry, type ChronicleEntry, type Chronicles } from './chronicles.ts'
 import { isDateKey, readDaily, type DailyState } from './daily.ts'
 import { dailyCoinLimit, dailyRunLimit, freshMinigames, stageCount, type Minigames } from './minigames/wages.ts'
+import { flushCloudSave, isCloudConnected, pullCloudSave, queueCloudSave } from './cloud-sync.ts'
+
+export { flushCloudSave, isCloudConnected }
 
 const KEY = 'weapon-master.forge.v1'
 const welcomeCoins = 20
@@ -363,19 +366,23 @@ export function exportGame() {
 }
 export async function importGame(revision: number, backup: string) {
   const imported = parseGameBackup(backup)
-  return withSaveLock(() => {
+  const result = await withSaveLock(() => {
     const game = readGame(false)
     if (game.revision !== revision) return { game, applied: false }
-    return commitGame(imported, revision)
+    return commitGame(imported, revision, { immediate: true, force: true })
   })
+  if (result.applied) await flushCloudSave()
+  return result
 }
 export function isGameStorageEvent(event: StorageEvent) {
   return event.storageArea === localStorage && (event.key === KEY || event.key === null)
 }
-function commitGame(game: Game, revision: number) {
+function commitGame(game: Game, revision: number, options?: { immediate?: boolean; force?: boolean }) {
   if (revision === Number.MAX_SAFE_INTEGER) throw new Error('存档版本无法递增。')
   game.revision = revision + 1
-  localStorage.setItem(KEY, serializeGame(game))
+  const serialized = serializeGame(game)
+  localStorage.setItem(KEY, serialized)
+  void queueCloudSave(serialized, options?.immediate ?? false, options?.force ?? false)
   return { game, applied: true }
 }
 export async function saveChange(revision: number, change: (draft: Game) => boolean | void) {
@@ -385,4 +392,39 @@ export async function saveChange(revision: number, change: (draft: Game) => bool
     if (change(game) === false) return { game, applied: false }
     return commitGame(game, revision)
   })
+}
+export async function syncFromCloud(): Promise<{ available: boolean; changed: boolean; game: Game | null }> {
+  await flushCloudSave()
+  const remote = await pullCloudSave()
+  if (!remote.available) return { available: false, changed: false, game: null }
+  let cloudGame: Game | null = null
+  if (remote.raw !== null) {
+    try { cloudGame = parseGameBackup(remote.raw) } catch { cloudGame = null }
+  }
+  const decision = await withSaveLock(() => {
+    const localRaw = localStorage.getItem(KEY)
+    if (cloudGame) {
+      const cloudSerialized = serializeGame(cloudGame)
+      if (localRaw === null) {
+        localStorage.setItem(KEY, cloudSerialized)
+        return { action: 'pulled' as const, game: cloudGame, serialized: cloudSerialized }
+      }
+      const localGame = decodeGame(localRaw).game
+      const localSerialized = serializeGame(localGame)
+      if (cloudGame.revision > localGame.revision || (cloudGame.revision === localGame.revision && cloudSerialized !== localSerialized)) {
+        localStorage.setItem(KEY, cloudSerialized)
+        return { action: 'pulled' as const, game: cloudGame, serialized: cloudSerialized }
+      }
+      if (localGame.revision > cloudGame.revision) {
+        return { action: 'push' as const, game: localGame, serialized: localSerialized }
+      }
+      return { action: 'same' as const, game: localGame, serialized: localSerialized }
+    }
+    const localGame = readGame(true)
+    return { action: 'push' as const, game: localGame, serialized: serializeGame(localGame) }
+  })
+  if (decision.action === 'push') {
+    await queueCloudSave(decision.serialized, true, true)
+  }
+  return { available: true, changed: decision.action === 'pulled', game: decision.game }
 }

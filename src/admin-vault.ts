@@ -1,5 +1,6 @@
 import { chapters, isWeaponId, type WeaponId } from './catalog.ts'
-import { exportGame, forgedCount, importGame, parseGameBackup, saveChange, type Game } from './save.ts'
+import { pullCloudArchives, pushCloudArchives } from './cloud-sync.ts'
+import { exportGame, flushCloudSave, forgedCount, importGame, parseGameBackup, saveChange, type Game } from './save.ts'
 
 const ARCHIVE_KEY = 'weapon-master.archives.v1'
 const MAX_ARCHIVES = 20
@@ -43,34 +44,37 @@ function formatNow(date = new Date()) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
 }
 
+function parseArchiveArray(parsed: unknown): ArchiveEntry[] {
+  if (!Array.isArray(parsed)) return []
+  const valid: ArchiveEntry[] = []
+  for (const item of parsed) {
+    if (!isRecord(item)) continue
+    const { id, label, createdAt, data } = item
+    if (typeof id !== 'string' || !id || typeof label !== 'string' || typeof createdAt !== 'string' || typeof data !== 'string') continue
+    try {
+      const game = parseGameBackup(data)
+      valid.push({
+        id,
+        label: label.trim() || createdAt,
+        createdAt,
+        coins: game.coins,
+        forged: forgedCount(game),
+        claimedChapters: game.claimedChapters,
+        selected: isWeaponId(game.selected) ? game.selected : 'qinghe',
+        data,
+      })
+    } catch {
+      // Ignore corrupted archive entries.
+    }
+  }
+  return valid.slice(0, MAX_ARCHIVES)
+}
+
 export function listArchives(): ArchiveEntry[] {
   try {
     const raw = localStorage.getItem(ARCHIVE_KEY)
     if (!raw) return []
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    const valid: ArchiveEntry[] = []
-    for (const item of parsed) {
-      if (!isRecord(item)) continue
-      const { id, label, createdAt, data } = item
-      if (typeof id !== 'string' || !id || typeof label !== 'string' || typeof createdAt !== 'string' || typeof data !== 'string') continue
-      try {
-        const game = parseGameBackup(data)
-        valid.push({
-          id,
-          label: label.trim() || createdAt,
-          createdAt,
-          coins: game.coins,
-          forged: forgedCount(game),
-          claimedChapters: game.claimedChapters,
-          selected: isWeaponId(game.selected) ? game.selected : 'qinghe',
-          data,
-        })
-      } catch {
-        // Ignore corrupted archive entries.
-      }
-    }
-    return valid
+    return parseArchiveArray(JSON.parse(raw))
   } catch {
     return []
   }
@@ -78,6 +82,19 @@ export function listArchives(): ArchiveEntry[] {
 
 function writeArchives(entries: ArchiveEntry[]) {
   localStorage.setItem(ARCHIVE_KEY, JSON.stringify(entries.slice(0, MAX_ARCHIVES)))
+}
+
+export async function syncArchivesFromCloud(): Promise<boolean> {
+  const remote = await pullCloudArchives()
+  if (!remote.available) return false
+  const cloudEntries = parseArchiveArray(remote.archives)
+  const localEntries = listArchives()
+  if (cloudEntries.length > 0) {
+    writeArchives(cloudEntries)
+  } else if (localEntries.length > 0) {
+    await pushCloudArchives(localEntries)
+  }
+  return true
 }
 
 export async function archiveCurrentSave(label = '', now = new Date()): Promise<ArchiveEntry> {
@@ -95,8 +112,9 @@ export async function archiveCurrentSave(label = '', now = new Date()): Promise<
     selected: game.selected,
     data,
   }
-  const existing = listArchives()
-  writeArchives([entry, ...existing])
+  const next = [entry, ...listArchives()].slice(0, MAX_ARCHIVES)
+  writeArchives(next)
+  await pushCloudArchives(next)
   return entry
 }
 
@@ -112,6 +130,7 @@ export function deleteArchive(archiveId: string) {
   const next = existing.filter(item => item.id !== archiveId)
   if (next.length === existing.length) return false
   writeArchives(next)
+  void pushCloudArchives(next)
   return true
 }
 
@@ -149,6 +168,7 @@ export async function grantCoins(
   })
   if (overflowed) return { ok: false, reason: 'overflow', game: result.game }
   if (!result.applied) return { ok: false, reason: 'stale', game: result.game }
+  await flushCloudSave()
   return { ok: true, game: result.game, added: amount }
 }
 
