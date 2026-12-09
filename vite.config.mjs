@@ -6,7 +6,7 @@ export default {
     rollupOptions: {
       input: {
         main: resolve(import.meta.dirname, 'index.html'),
-        vault: resolve(import.meta.dirname, 'vault-9f3k7m2x8q.html'),
+        vault: resolve(import.meta.dirname, 'gm88.html'),
       },
     },
   },
